@@ -6,16 +6,7 @@
 # 🔒      Licensed under the GNU AGPLv3
 # 🌐 https://www.gnu.org/licenses/agpl-3.0.html
 # ORIGINAL MODULE: https://raw.githubusercontent.com/hikariatama/ftg/master/spotify.py
-#
-# =======================================
-#   _  __         __  __           _
-#  | |/ /___     |  \/  | ___   __| |___
-#  | ' // _ \    | |\/| |/ _ \ / _` / __|
-#  | . \  __/    | |  | | (_) | (_| \__ \
-#  |_|\_\___|    |_|  |_|\___/ \__,_|___/
-#           @ke_mods
-# =======================================
-#
+
 # meta developer: @opensloper
 # requires: telethon spotipy pillow requests yt-dlp curl_cffi
 # scope: ffmpeg

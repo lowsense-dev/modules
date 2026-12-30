@@ -1,7 +1,7 @@
 HOTARU = {
     "id": "usernamechecker",
     "name": "UsernameChecker",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "developer": "@angelmeowings",
     "commands": ["un"],
     "aliases": {
@@ -28,7 +28,7 @@ HOTARU = {
     },
     "lexicon": {
         "en": {
-            "description": "Check Telegram username availability and claim it on a channel via interactive screen.",
+            "description": "Check Telegram username availability and claim it with rich table and tg-button-row UI.",
             "commands": {
                 "un": {
                     "description": "Check username availability and claim it on a channel",
@@ -36,7 +36,7 @@ HOTARU = {
             },
         },
         "ru": {
-            "description": "Проверка доступности юзернейма Telegram и занятие на канал через интерактивный экран.",
+            "description": "Проверка доступности юзернейма Telegram и занятие на канал с rich-таблицей и tg-button-row.",
             "commands": {
                 "un": {
                     "description": "Проверить доступность юзернейма и занять на канал",
@@ -46,7 +46,9 @@ HOTARU = {
     },
 }
 
+import base64
 import html
+import json
 import re
 from typing import Any
 
@@ -95,8 +97,8 @@ _STRINGS = {
         "status_error": "Error",
         "yes": "Free",
         "no": "Busy",
-        "acc_sandbox_note": "Account claiming is blocked by Hotaru sandbox policy (account.updateUsername).",
         "btn_claim_ch": "Claim channel",
+        "btn_claim_acc_blocked": "Account (blocked by Hotaru)",
         "btn_recheck": "Recheck",
         "btn_open": "Open",
         "btn_fragment": "Fragment",
@@ -135,8 +137,8 @@ _STRINGS = {
         "status_error": "Ошибка",
         "yes": "Да",
         "no": "Нет",
-        "acc_sandbox_note": "Занятие на аккаунт заблокировано политикой песочницы Hotaru (account.updateUsername).",
         "btn_claim_ch": "Занять (тгк)",
+        "btn_claim_acc_blocked": "Занять (акк · блок Hotaru)",
         "btn_recheck": "Обновить",
         "btn_open": "Открыть",
         "btn_fragment": "Fragment",
@@ -186,6 +188,66 @@ def _prefix(ctx: Any) -> str:
 def _icon(name: str) -> str:
     eid, fallback = _ICONS[name]
     return f'<tg-emoji emoji-id="{eid}">{fallback}</tg-emoji>'
+
+
+def _fallback_emoji(name: str) -> str:
+    return _ICONS[name][1]
+
+
+def _rich_table(rows: list[list[str]], *, keys: bool = True) -> str:
+    body = "".join(
+        "<tr>"
+        + "".join(
+            f"<th>{cell}</th>" if keys and idx == 0 else f"<td>{cell}</td>"
+            for idx, cell in enumerate(row)
+        )
+        + "</tr>"
+        for row in rows
+    )
+    return f"<table bordered compact>{body}</table>"
+
+
+def _rich_row(*buttons: str, align: str = "left") -> str:
+    items = [item for item in buttons if item]
+    if not items:
+        return ""
+    return f'<tg-button-row align="{align}">' + "".join(items) + "</tg-button-row>"
+
+
+def _encode_hs(handler_name: str, args: dict[str, Any]) -> str:
+    spec = {"k": "go", "f": handler_name, "a": args}
+    raw = json.dumps(spec, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _tap_button(
+    label: str,
+    handler_name: str,
+    args: dict[str, Any],
+    *,
+    icon_name: str,
+    style: str = "link",
+) -> str:
+    colored = style in {"primary", "success", "danger"}
+    style_attr = f' style="{style}"' if style else ""
+    safe_label = html.escape(label, quote=False)
+    if colored:
+        inner = f"{html.escape(_fallback_emoji(icon_name), quote=False)} {safe_label}"
+    else:
+        inner = f"{_icon(icon_name)} {safe_label}"
+    token = _encode_hs(handler_name, args)
+    return f'<tg-button type="callback_data"{style_attr} data-hs="{token}">{inner}</tg-button>'
+
+
+def _url_button(label: str, url: str, *, icon_name: str) -> str:
+    safe_url = html.escape(url, quote=True)
+    safe_label = html.escape(label, quote=False)
+    return f'<tg-button type="url" style="link" url="{safe_url}">{_icon(icon_name)} {safe_label}</tg-button>'
+
+
+def _disabled_button(label: str, *, icon_name: str) -> str:
+    safe_label = html.escape(label, quote=False)
+    return f'<tg-button type="disabled">{html.escape(_fallback_emoji(icon_name), quote=False)} {safe_label}</tg-button>'
 
 
 def _normalize_username(raw: str) -> str:
@@ -432,14 +494,7 @@ async def _inspect_username(ctx: Any, username: str) -> dict[str, Any]:
     return info
 
 
-def _build_screen(
-    ctx: Any,
-    info: dict[str, Any],
-    me: dict[str, Any],
-    *,
-    notice: str | None = None,
-    toast: str | None = None,
-) -> dict[str, Any]:
+def _build_rows(ctx: Any, info: dict[str, Any], me: dict[str, Any]) -> list[list[str]]:
     username = info["username"]
     status = info["status"]
     esc = lambda value: html.escape(str(value), quote=False)
@@ -455,11 +510,15 @@ def _build_screen(
     }
     st_icon, st_text = status_map.get(status, ("info", status))
 
-    lines = [
-        f"{_icon('search')} <b>{esc(_s(ctx, 'title'))}</b>",
-        "",
-        f"{_icon('link')} {esc(_s(ctx, 'field_username'))}: <code>@{esc(username)}</code>",
-        f"{_icon(st_icon)} {esc(_s(ctx, 'field_status'))}: <b>{esc(st_text)}</b>",
+    rows: list[list[str]] = [
+        [
+            f"{_icon('link')} {esc(_s(ctx, 'field_username'))}",
+            f"<code>@{esc(username)}</code>",
+        ],
+        [
+            f"{_icon(st_icon)} {esc(_s(ctx, 'field_status'))}",
+            f"<b>{esc(st_text)}</b>",
+        ],
     ]
 
     if status in {"free", "partial"}:
@@ -473,71 +532,58 @@ def _build_screen(
             if info["ch_free"]
             else f"{_icon('cross')} {esc(_s(ctx, 'no'))}"
         )
-        lines.append(f"{_icon('user')} {esc(_s(ctx, 'field_account'))}: {acc_lbl}")
-        lines.append(f"{_icon('channel')} {esc(_s(ctx, 'field_channel'))}: {ch_lbl}")
+        rows.append([f"{_icon('user')} {esc(_s(ctx, 'field_account'))}", acc_lbl])
+        rows.append([f"{_icon('channel')} {esc(_s(ctx, 'field_channel'))}", ch_lbl])
         if info["ch_free"]:
             post_preview = _format_template(_cfg_str(ctx, "channel_text", "@{me}"), username, me)
-            if post_preview:
-                lines.append(f"{_icon('edit')} {esc(_s(ctx, 'field_post'))}: <code>{esc(post_preview)}</code>")
-            else:
-                lines.append(f"{_icon('edit')} {esc(_s(ctx, 'field_post'))}: <i>{esc(_s(ctx, 'post_skipped'))}</i>")
-        if info["acc_free"]:
-            lines.append("")
-            lines.append(f"{_icon('info')} <i>{esc(_s(ctx, 'acc_sandbox_note'))}</i>")
+            rows.append(
+                [
+                    f"{_icon('edit')} {esc(_s(ctx, 'field_post'))}",
+                    f"<code>{esc(post_preview)}</code>"
+                    if post_preview
+                    else f"<i>{esc(_s(ctx, 'post_skipped'))}</i>",
+                ]
+            )
 
     if info["holder"]:
         holder = info["holder"]
-        lines.append(
-            f"{_icon(holder['icon'])} {esc(_s(ctx, 'field_holder'))}: "
-            f"{esc(holder['kind'])}: <b>{esc(holder['name'])}</b> (<code>{holder['id']}</code>)"
-        )
-
-    if info["detail"]:
-        lines.append(f"{_icon('info')} {esc(_s(ctx, 'field_error'))}: <code>{esc(info['detail'][:160])}</code>")
-
-    if notice:
-        lines.append("")
-        lines.append(f"{_icon('warn')} <i>{esc(notice)}</i>")
-
-    rows: list[list[dict[str, Any]]] = []
-    if info["ch_free"]:
         rows.append(
             [
-                {
-                    "text": f"📢 {_s(ctx, 'btn_claim_ch')}",
-                    "k": "go",
-                    "f": "screen_claim_channel",
-                    "a": {"u": username},
-                    "style": "success",
-                }
+                f"{_icon(holder['icon'])} {esc(_s(ctx, 'field_holder'))}",
+                f"{esc(holder['kind'])}: <b>{esc(holder['name'])}</b> (<code>{holder['id']}</code>)",
             ]
         )
 
-    util_row: list[dict[str, Any]] = [
-        {
-            "text": f"🔄 {_s(ctx, 'btn_recheck')}",
-            "k": "go",
-            "f": "screen_recheck",
-            "a": {"u": username},
-            "style": "primary",
-        }
-    ]
-    if status in {"taken", "fragment"}:
-        util_row.append(
-            {
-                "text": f"🔗 {_s(ctx, 'btn_open')}",
-                "url": f"https://t.me/{username}",
-            }
+    if info["detail"]:
+        rows.append(
+            [
+                f"{_icon('info')} {esc(_s(ctx, 'field_error'))}",
+                f"<code>{esc(info['detail'][:160])}</code>",
+            ]
         )
-    if status == "fragment":
-        util_row.append(
-            {
-                "text": f"💎 {_s(ctx, 'btn_fragment')}",
-                "url": f"https://fragment.com/username/{username}",
-            }
-        )
-    rows.append(util_row)
-    rows.append(
+
+    return rows
+
+
+def _build_plain_fallback(
+    ctx: Any,
+    info: dict[str, Any],
+    me: dict[str, Any],
+    *,
+    notice: str | None = None,
+) -> str:
+    esc = lambda value: html.escape(str(value), quote=False)
+    lines = [f"{_icon('search')} <b>{esc(_s(ctx, 'title'))}</b>", ""]
+    for label, value in _build_rows(ctx, info, me):
+        lines.append(f"{label}: {value}")
+    if notice:
+        lines.append("")
+        lines.append(f"{_icon('warn')} <i>{esc(notice)}</i>")
+    return "\n".join(lines)
+
+
+def _footer_keyboard(ctx: Any) -> list[list[dict[str, Any]]]:
+    return [
         [
             {
                 "text": f"✕ {_s(ctx, 'btn_close')}",
@@ -545,12 +591,72 @@ def _build_screen(
                 "style": "danger",
             }
         ]
-    )
+    ]
 
-    options: dict[str, Any] = {}
+
+def _build_screen(
+    ctx: Any,
+    info: dict[str, Any],
+    me: dict[str, Any],
+    *,
+    notice: str | None = None,
+    toast: str | None = None,
+) -> dict[str, Any]:
+    username = info["username"]
+    status = info["status"]
+    esc = lambda value: html.escape(str(value), quote=False)
+
+    parts = [
+        f"{_icon('search')} <b>{esc(_s(ctx, 'title'))}</b>",
+        _rich_table(_build_rows(ctx, info, me), keys=True),
+    ]
+
+    if notice:
+        parts.append(f"{_icon('warn')} <i>{esc(notice)}</i>")
+
+    action_btns: list[str] = []
+    if info["ch_free"]:
+        action_btns.append(
+            _tap_button(
+                _s(ctx, "btn_claim_ch"),
+                "screen_claim_channel",
+                {"u": username},
+                icon_name="channel",
+                style="success",
+            )
+        )
+    if info["acc_free"]:
+        action_btns.append(
+            _disabled_button(_s(ctx, "btn_claim_acc_blocked"), icon_name="ban")
+        )
+    if action_btns:
+        parts.append(_rich_row(*action_btns, align="left"))
+
+    util_btns = [
+        _tap_button(
+            _s(ctx, "btn_recheck"),
+            "screen_recheck",
+            {"u": username},
+            icon_name="refresh",
+            style="link",
+        )
+    ]
+    if status in {"taken", "fragment"}:
+        util_btns.append(_url_button(_s(ctx, "btn_open"), f"https://t.me/{username}", icon_name="link"))
+    if status == "fragment":
+        util_btns.append(
+            _url_button(
+                _s(ctx, "btn_fragment"),
+                f"https://fragment.com/username/{username}",
+                icon_name="diamond",
+            )
+        )
+    parts.append(_rich_row(*util_btns, align="left"))
+
+    options: dict[str, Any] = {"rich": True}
     if toast:
         options["toast"] = toast
-    return ctx.screens.screen("\n".join(lines), rows, **options)
+    return ctx.screens.screen("\n".join(parts), _footer_keyboard(ctx), **options)
 
 
 async def command_un(ctx: Any, invocation: Any) -> None:
@@ -579,7 +685,7 @@ async def command_un(ctx: Any, invocation: Any) -> None:
     try:
         await ctx.screens.show(screen)
     except Exception:
-        await ctx.respond(screen["text"], parse_mode="HTML", rich=False)
+        await ctx.respond(_build_plain_fallback(ctx, info, me), parse_mode="HTML", rich=False)
 
 
 async def screen_recheck(ctx: Any, nav: Any) -> dict[str, Any] | None:
@@ -621,7 +727,7 @@ async def screen_claim_channel(ctx: Any, nav: Any) -> dict[str, Any] | None:
             raise RuntimeError("CHANNEL_CREATE_FAILED")
         ch_id = int(ch["id"])
         ch_hash = ch.get("access_hash")
-        if not isinstance(ch_hash, int):
+        if not isinstance(ch_hash, int) or isinstance(ch_hash, bool):
             ch_hash = 0
         input_channel = {"_": "inputChannel", "channel_id": ch_id, "access_hash": ch_hash}
         input_peer = {"_": "inputPeerChannel", "channel_id": ch_id, "access_hash": ch_hash}
@@ -656,30 +762,28 @@ async def screen_claim_channel(ctx: Any, nav: Any) -> dict[str, Any] | None:
         except Exception as exc:
             post_status = esc(_s(ctx, "post_error", error=f"{type(exc).__name__}: {exc}"))
 
-    lines = [
-        f"{_icon('check')} <b>{esc(_s(ctx, 'claimed_ch_title'))}</b>",
-        "",
-        f"{_icon('channel')} {esc(_s(ctx, 'field_username'))}: <code>@{esc(username)}</code>",
-        f"{_icon('info')} {esc(_s(ctx, 'field_id'))}: <code>{ch_id}</code>",
-        f"{_icon('edit')} {esc(_s(ctx, 'field_post'))}: {post_status}",
+    table_rows = [
+        [
+            f"{_icon('channel')} {esc(_s(ctx, 'field_username'))}",
+            f"<code>@{esc(username)}</code>",
+        ],
+        [
+            f"{_icon('info')} {esc(_s(ctx, 'field_id'))}",
+            f"<code>{ch_id}</code>",
+        ],
+        [
+            f"{_icon('edit')} {esc(_s(ctx, 'field_post'))}",
+            post_status,
+        ],
     ]
-    rows = [
-        [
-            {
-                "text": f"🔗 {_s(ctx, 'btn_open')}",
-                "url": f"https://t.me/{username}",
-            }
-        ],
-        [
-            {
-                "text": f"✕ {_s(ctx, 'btn_close')}",
-                "k": "close",
-                "style": "danger",
-            }
-        ],
+    parts = [
+        f"{_icon('check')} <b>{esc(_s(ctx, 'claimed_ch_title'))}</b>",
+        _rich_table(table_rows, keys=True),
+        _rich_row(_url_button(_s(ctx, "btn_open"), f"https://t.me/{username}", icon_name="link"), align="left"),
     ]
     return ctx.screens.screen(
-        "\n".join(lines),
-        rows,
+        "\n".join(parts),
+        _footer_keyboard(ctx),
+        rich=True,
         toast=_s(ctx, "toast_ch_ok", username=username),
     )

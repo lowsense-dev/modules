@@ -1,0 +1,342 @@
+HOTARU = {
+    "id": "lastfm",
+    "name": "LastFm",
+    "version": "1.0.0",
+    "developer": "@opensloper",
+    "commands": ["nowplay"],
+    "aliases": {"np": "nowplay"},
+    "capabilities": ["net", "assets"],
+    "requires": ["Pillow"],
+    "config_schema": {
+        "username": {
+            "type": "str",
+            "default": "",
+            "description": "Your username on last.fm",
+            "category": "General",
+        },
+        "custom_text": {
+            "type": "str",
+            "default": '<tg-emoji emoji-id="5413612466208799435">🤩</tg-emoji> <b>{song_name}</b> — <b>{song_artist}</b>',
+            "description": "Caption template. Supports {song_name} and {song_artist}.",
+            "category": "General",
+        },
+        "font": {
+            "type": "str",
+            "default": "https://raw.githubusercontent.com/kamekuro/assets/master/fonts/Onest-Bold.ttf",
+            "description": "Custom font URL (.ttf)",
+            "category": "Banner",
+        },
+        "banner_version": {
+            "type": "choice",
+            "options": ["horizontal", "vertical"],
+            "default": "horizontal",
+            "description": "Banner orientation",
+            "category": "Banner",
+        },
+        "fallback_cover": {
+            "type": "str",
+            "default": "https://lastfm.freetls.fastly.net/i/u/300x300/2a96cbd8b46e442fc41c2b86b821562f.png",
+            "description": "Fallback cover URL if track has no image",
+            "category": "Banner",
+        },
+    },
+    "lexicon": {
+        "en": {
+            "description": "Show currently playing Last.fm track with a rendered cover banner.",
+            "commands": {
+                "nowplay": {
+                    "description": "Send currently playing Last.fm track info (alias: np)",
+                },
+            },
+        },
+        "ru": {
+            "description": "Показывает текущий играющий трек из Last.fm с баннером обложки.",
+            "commands": {
+                "nowplay": {
+                    "description": "Отправить информацию об играющем треке Last.fm (алиас: np)",
+                },
+            },
+        },
+    },
+}
+
+import asyncio
+import base64
+import contextlib
+import html
+import io
+import json
+import os
+import re
+import secrets
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+
+_API_URL = "https://ws.audioscrobbler.com/2.0/"
+_API_KEY = "460cda35be2fbf4f28e8ea7a38580730"
+_FONT_CACHE: dict[str, bytes] = {}
+_PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
+
+_STRINGS = {
+    "en": {
+        "no_track": '<tg-emoji emoji-id="5465665476971471368">❌</tg-emoji> <b>No track is currently playing</b>',
+        "nick_error": '<tg-emoji emoji-id="5465665476971471368">❌</tg-emoji> <b>Set your last.fm username in</b> <code>{prefix}config</code> <b>(lastfm → username)</b>',
+        "uploading": '<tg-emoji emoji-id="5841359499146825803">🕔</tg-emoji> <i>Uploading banner...</i>',
+    },
+    "ru": {
+        "no_track": '<tg-emoji emoji-id="5465665476971471368">❌</tg-emoji> <b>Сейчас ничего не играет</b>',
+        "nick_error": '<tg-emoji emoji-id="5465665476971471368">❌</tg-emoji> <b>Укажите ваш никнейм с last.fm в</b> <code>{prefix}config</code> <b>(lastfm → username)</b>',
+        "uploading": '<tg-emoji emoji-id="5841359499146825803">🕔</tg-emoji> <i>Загрузка баннера...</i>',
+    },
+}
+
+
+def _s(ctx: Any, key: str, **params: Any) -> str:
+    lang = str(getattr(getattr(ctx, "i18n", None), "language", "en") or "en").lower().split("-")[0]
+    table = _STRINGS.get(lang, _STRINGS["en"])
+    text = table.get(key) or _STRINGS["en"].get(key, key)
+    return text.format(**params) if params else text
+
+
+def _prefix(ctx: Any) -> str:
+    msg = getattr(ctx, "_msg", None)
+    if isinstance(msg, dict) and isinstance(msg.get("prefix"), str) and msg["prefix"]:
+        return msg["prefix"]
+    return str(ctx.get_prefix() or ".")
+
+
+def _render_caption(template: str, values: dict[str, str]) -> str:
+    return _PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+
+
+def _decode_bytes(resp: dict[str, Any]) -> bytes:
+    if resp.get("truncated"):
+        raise ValueError("Response truncated")
+    status = int(resp.get("status") or 0)
+    if not 200 <= status < 300:
+        raise ValueError(f"HTTP {status}")
+    body = resp.get("body", "")
+    if resp.get("encoding") == "base64":
+        return base64.b64decode(body)
+    if isinstance(body, (bytes, bytearray)):
+        return bytes(body)
+    return str(body).encode("latin1")
+
+
+class _Banners:
+    def __init__(self, title: str, artists: Any, track_cover: bytes, font_bytes: bytes | None) -> None:
+        self.title = title
+        self.artists = ", ".join(artists) if isinstance(artists, list) else str(artists)
+        self.track_cover = track_cover
+        self.font_bytes = font_bytes
+
+    def _get_font(self, size: int) -> Any:
+        if self.font_bytes:
+            try:
+                return ImageFont.truetype(io.BytesIO(self.font_bytes), size)
+            except Exception:
+                pass
+        return ImageFont.load_default()
+
+    def _prepare_cover(self, size: int, radius: int) -> Image.Image:
+        cover = Image.open(io.BytesIO(self.track_cover)).convert("RGBA")
+        cover = cover.resize((size, size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (size, size), 0)
+        draw = ImageDraw.Draw(mask)
+        draw.rounded_rectangle((0, 0, size, size), radius=radius, fill=255)
+        output = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        output.paste(cover, (0, 0), mask=mask)
+        return output
+
+    def _prepare_background(self, width: int, height: int) -> Image.Image:
+        bg = Image.open(io.BytesIO(self.track_cover)).convert("RGBA")
+        bg = bg.resize((width, height), Image.Resampling.BICUBIC)
+        bg = bg.filter(ImageFilter.GaussianBlur(radius=20))
+        bg = ImageEnhance.Brightness(bg).enhance(0.4)
+        return bg
+
+    @staticmethod
+    def _clip_text(text: str, font: Any, limit: float) -> str:
+        display = text
+        while font.getlength(display) > limit and len(display) > 0:
+            display = display[:-1]
+        if len(display) < len(text):
+            display += "…"
+        return display
+
+    def horizontal(self, out_path: str) -> str:
+        width, height = 1500, 600
+        padding = 60
+        cover_size = 480
+
+        title_font = self._get_font(55)
+        artist_font = self._get_font(45)
+        lfm_font = self._get_font(55)
+
+        img = self._prepare_background(width, height)
+        draw = ImageDraw.Draw(img)
+
+        cover = self._prepare_cover(cover_size, 30)
+        img.paste(cover, (padding, (height - cover_size) // 2), cover)
+
+        text_x = padding + cover_size + 60
+        text_y_start = 100
+        text_width_limit = width - text_x - padding
+
+        display_title = self._clip_text(self.title, title_font, text_width_limit)
+        display_artist = self._clip_text(self.artists, artist_font, text_width_limit)
+
+        draw.text((text_x, text_y_start), display_title, font=title_font, fill="white")
+        draw.text((text_x, text_y_start + 70), display_artist, font=artist_font, fill="#B3B3B3")
+        draw.text((text_x, 430), "last.fm", font=lfm_font, fill="white")
+
+        img.save(out_path, format="PNG")
+        return out_path
+
+    def vertical(self, out_path: str) -> str:
+        width, height = 1000, 1300
+        padding = 60
+        cover_size = 800
+
+        title_font = self._get_font(60)
+        artist_font = self._get_font(45)
+        lfm_font = self._get_font(60)
+
+        img = self._prepare_background(width, height)
+        draw = ImageDraw.Draw(img)
+
+        cover = self._prepare_cover(cover_size, 40)
+        cover_x = (width - cover_size) // 2
+        cover_y = 100
+        img.paste(cover, (cover_x, cover_y), cover)
+
+        text_area_y = cover_y + cover_size + 60
+        text_width_limit = width - (padding * 2)
+
+        display_title = self._clip_text(self.title, title_font, text_width_limit)
+        display_artist = self._clip_text(self.artists, artist_font, text_width_limit)
+
+        title_w = title_font.getlength(display_title)
+        draw.text(((width - title_w) / 2, text_area_y), display_title, font=title_font, fill="white")
+
+        artist_w = artist_font.getlength(display_artist)
+        draw.text(((width - artist_w) / 2, text_area_y + 75), display_artist, font=artist_font, fill="#B3B3B3")
+
+        lfm_w = lfm_font.getlength("last.fm")
+        draw.text(((width - lfm_w) / 2, text_area_y + 180), "last.fm", font=lfm_font, fill="white")
+
+        img.save(out_path, format="PNG")
+        return out_path
+
+
+async def _fetch_font(ctx: Any, url: str) -> bytes | None:
+    if not url or not url.startswith(("https://", "http://")):
+        return None
+    cached = _FONT_CACHE.get(url)
+    if cached is not None:
+        return cached
+    try:
+        resp = await ctx.net(url, timeout=20.0, max_bytes=12 * 1024 * 1024, binary=True)
+        raw = _decode_bytes(resp)
+        if len(_FONT_CACHE) >= 8:
+            _FONT_CACHE.clear()
+        _FONT_CACHE[url] = raw
+        return raw
+    except Exception:
+        return None
+
+
+async def command_nowplay(ctx: Any, invocation: Any) -> None:
+    cfg = ctx.config
+    user = str(cfg.get("username") or "").strip()
+    if not user:
+        await ctx.respond(
+            _s(ctx, "nick_error", prefix=html.escape(_prefix(ctx), quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+        return
+
+    rel_path = ""
+    try:
+        await ctx.respond(_s(ctx, "uploading"), parse_mode="HTML", rich=False)
+
+        api_resp = await ctx.net(
+            _API_URL,
+            params={
+                "method": "user.getrecenttracks",
+                "nowplaying": "true",
+                "user": user,
+                "api_key": _API_KEY,
+                "format": "json",
+            },
+            timeout=15.0,
+        )
+        if not 200 <= int(api_resp.get("status") or 0) < 300:
+            raise ValueError(f"Last.fm HTTP {api_resp.get('status')}")
+
+        data = json.loads(api_resp.get("body") or "{}")
+        if isinstance(data, dict) and data.get("error"):
+            raise ValueError(str(data.get("message") or data.get("error")))
+
+        tracks = data.get("recenttracks", {}).get("track", []) if isinstance(data, dict) else []
+        if isinstance(tracks, dict):
+            tracks = [tracks]
+        track = next(
+            (t for t in tracks if isinstance(t, dict) and isinstance(t.get("@attr"), dict) and t["@attr"].get("nowplaying")),
+            None,
+        )
+        if not track:
+            await ctx.respond(_s(ctx, "no_track"), parse_mode="HTML", rich=False)
+            return
+
+        name = str(track.get("name") or "Unknown")
+        artist_field = track.get("artist")
+        artist = str(artist_field.get("#text") if isinstance(artist_field, dict) else artist_field or "Unknown")
+
+        custom_text = str(cfg.get("custom_text") or HOTARU["config_schema"]["custom_text"]["default"])
+        caption = _render_caption(
+            custom_text,
+            {
+                "song_name": html.escape(name, quote=False),
+                "song_artist": html.escape(artist, quote=False),
+            },
+        )
+
+        imgs = track.get("image") or []
+        cov_url = ""
+        if isinstance(imgs, list) and imgs:
+            cov_url = next(
+                (str(i.get("#text") or "") for i in imgs if isinstance(i, dict) and i.get("size") == "extralarge"),
+                str(imgs[-1].get("#text") or "") if isinstance(imgs[-1], dict) else "",
+            )
+
+        if not cov_url.strip():
+            cov_url = str(cfg.get("fallback_cover") or "").strip()
+
+        if not cov_url:
+            await ctx.respond(caption, parse_mode="HTML", rich=False)
+            return
+
+        cov_resp = await ctx.net(cov_url, timeout=20.0, max_bytes=12 * 1024 * 1024, binary=True)
+        cov_bytes = _decode_bytes(cov_resp)
+        font_bytes = await _fetch_font(ctx, str(cfg.get("font") or "").strip())
+
+        rel_path = f"lastfm_{secrets.token_hex(8)}.png"
+        banners = _Banners(name, artist, cov_bytes, font_bytes)
+        variant = str(cfg.get("banner_version") or "horizontal")
+        renderer = banners.vertical if variant == "vertical" else banners.horizontal
+        await asyncio.to_thread(renderer, rel_path)
+
+        await ctx.send_photo(rel_path, caption=caption, file_name="banner.png")
+        if ctx.message.out:
+            with contextlib.suppress(Exception):
+                await ctx.delete()
+    except Exception as exc:
+        err = html.escape(str(exc), quote=False)
+        await ctx.respond(f'<pre><code class="language-python">{err}</code></pre>', parse_mode="HTML", rich=False)
+    finally:
+        if rel_path:
+            with contextlib.suppress(OSError):
+                os.unlink(rel_path)

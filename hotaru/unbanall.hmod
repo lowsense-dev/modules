@@ -1,0 +1,209 @@
+HOTARU = {
+    "id": "unbanall",
+    "name": "UnbanAll",
+    "version": "1.0.0",
+    "developer": "@opensloper",
+    "commands": ["unbanall"],
+    "capabilities": [],
+    "lexicon": {
+        "en": {
+            "description": "Unban all banned members in the current supergroup or channel.",
+            "commands": {
+                "unbanall": {
+                    "description": "Unban all banned users in this chat",
+                },
+            },
+        },
+        "ru": {
+            "description": "Разбанить всех забаненных участников в текущей супергруппе или канале.",
+            "commands": {
+                "unbanall": {
+                    "description": "Разбанить всех забаненных пользователей в этом чате",
+                },
+            },
+        },
+    },
+}
+
+import asyncio
+import html
+from typing import Any
+
+_STRINGS = {
+    "en": {
+        "no_rights": "<b>❌ I don't have administrator rights to remove restrictions.</b>",
+        "not_channel": "<b>❌ This command only works in supergroups and channels.</b>",
+        "success": "<b>✅ All banned chat members have been unbanned ({count}).</b>",
+        "unban_in_process": "<b>👀 Unbanning users...</b>",
+        "no_banned": "<b>ℹ️ There are no banned members in this chat.</b>",
+        "error_occured": "<b>💢 An error occurred while unbanning user <code>{uid}</code>:</b>\n<code>{err}</code>",
+    },
+    "ru": {
+        "no_rights": "<b>❌ У меня нет прав администратора для снятия ограничений.</b>",
+        "not_channel": "<b>❌ Эта команда работает только в супергруппах и каналах.</b>",
+        "success": "<b>✅ Все забаненные участники чата были разблокированы ({count}).</b>",
+        "unban_in_process": "<b>👀 Разбаниваю пользователей...</b>",
+        "no_banned": "<b>ℹ️ В этом чате нет забаненных участников.</b>",
+        "error_occured": "<b>💢 Произошла ошибка при разблокировке пользователя <code>{uid}</code>:</b>\n<code>{err}</code>",
+    },
+}
+
+
+def _s(ctx: Any, key: str, **params: Any) -> str:
+    lang = str(getattr(getattr(ctx, "i18n", None), "language", "en") or "en").lower().split("-")[0]
+    table = _STRINGS.get(lang, _STRINGS["en"])
+    text = table.get(key) or _STRINGS["en"].get(key, key)
+    return text.format(**params) if params else text
+
+
+def _is_supergroup_or_channel(chat_id: Any, chat: Any) -> bool:
+    if isinstance(chat, dict) and str(chat.get("_", "")) in {"channel", "channelForbidden"}:
+        return True
+    return isinstance(chat_id, int) and chat_id < -1000000000000
+
+
+def _has_unban_rights(chat: Any) -> bool:
+    if not isinstance(chat, dict):
+        return False
+    if chat.get("creator"):
+        return True
+    rights = chat.get("admin_rights")
+    if isinstance(rights, dict):
+        return bool(rights.get("ban_users") or any(v is True for k, v in rights.items() if k != "_"))
+    return bool(rights)
+
+
+def _extract_peer_identity(participant: dict[str, Any]) -> tuple[str, int] | None:
+    peer = participant.get("peer")
+    if isinstance(peer, dict):
+        kind = str(peer.get("_", ""))
+        if kind == "peerUser" and isinstance(peer.get("user_id"), int):
+            return ("user", int(peer["user_id"]))
+        if kind == "peerChannel" and isinstance(peer.get("channel_id"), int):
+            return ("channel", int(peer["channel_id"]))
+    uid = participant.get("user_id")
+    if isinstance(uid, int):
+        return ("user", uid)
+    return None
+
+
+async def _build_input_peer(
+    ctx: Any,
+    kind: str,
+    ident: int,
+    users_by_id: dict[int, dict[str, Any]],
+    chats_by_id: dict[int, dict[str, Any]],
+) -> Any:
+    if kind == "user":
+        user = users_by_id.get(ident)
+        if user and isinstance(user.get("access_hash"), int):
+            return {"_": "inputPeerUser", "user_id": ident, "access_hash": user["access_hash"]}
+        return ident
+    chat = chats_by_id.get(ident)
+    if chat and isinstance(chat.get("access_hash"), int):
+        return {"_": "inputPeerChannel", "channel_id": ident, "access_hash": chat["access_hash"]}
+    return -1000000000000 - ident
+
+
+async def command_unbanall(ctx: Any, invocation: Any) -> None:
+    chat = await ctx.get_chat()
+    if not _is_supergroup_or_channel(ctx.chat_id, chat):
+        await ctx.respond(_s(ctx, "not_channel"), parse_mode="HTML", rich=False)
+        return
+
+    if not _has_unban_rights(chat):
+        try:
+            full = await ctx.channel_details()
+            if isinstance(full, dict):
+                raw_id = abs(int(ctx.chat_id)) - 1000000000000 if isinstance(ctx.chat_id, int) and ctx.chat_id < -1000000000000 else None
+                for item in full.get("chats") or ():
+                    if isinstance(item, dict) and (raw_id is None or item.get("id") == raw_id):
+                        chat = item
+                        break
+        except Exception:
+            pass
+
+    if not _has_unban_rights(chat):
+        await ctx.respond(_s(ctx, "no_rights"), parse_mode="HTML", rich=False)
+        return
+
+    await ctx.respond(_s(ctx, "unban_in_process"), parse_mode="HTML", rich=False)
+
+    attempted: set[tuple[str, int]] = set()
+    failed: set[tuple[str, int]] = set()
+    unbanned_count = 0
+    errors: list[str] = []
+    offset = 0
+    max_rounds = 200
+
+    for _ in range(max_rounds):
+        try:
+            batch = await ctx.channel_members(
+                filter={"_": "channelParticipantsKicked", "q": ""},
+                offset=offset,
+                limit=100,
+                hash=0,
+            )
+        except Exception as exc:
+            await ctx.respond(
+                _s(ctx, "error_occured", uid="chat", err=html.escape(str(exc), quote=False)),
+                parse_mode="HTML",
+                rich=False,
+            )
+            return
+
+        if not isinstance(batch, dict):
+            break
+
+        participants = batch.get("participants") or []
+        if not participants:
+            break
+
+        users_by_id = {
+            int(u["id"]): u
+            for u in (batch.get("users") or ())
+            if isinstance(u, dict) and isinstance(u.get("id"), int)
+        }
+        chats_by_id = {
+            int(c["id"]): c
+            for c in (batch.get("chats") or ())
+            if isinstance(c, dict) and isinstance(c.get("id"), int)
+        }
+
+        progressed = False
+        for item in participants:
+            if not isinstance(item, dict):
+                continue
+            identity = _extract_peer_identity(item)
+            if identity is None or identity in attempted:
+                continue
+            attempted.add(identity)
+            progressed = True
+            kind, ident = identity
+            try:
+                target_peer = await _build_input_peer(ctx, kind, ident, users_by_id, chats_by_id)
+                await ctx.restrict_channel_member(
+                    participant=target_peer,
+                    banned_rights={"_": "chatBannedRights", "until_date": 0},
+                )
+                unbanned_count += 1
+            except Exception as exc:
+                failed.add(identity)
+                errors.append(
+                    _s(ctx, "error_occured", uid=ident, err=html.escape(str(exc), quote=False))
+                )
+            await asyncio.sleep(0.05)
+
+        if not progressed:
+            break
+
+        offset = len(failed)
+
+    if not attempted:
+        await ctx.respond(_s(ctx, "no_banned"), parse_mode="HTML", rich=False)
+        return
+
+    summary = _s(ctx, "success", count=unbanned_count)
+    if errors:
+        summary = summary + "\n\n" + "\n".join(errors[:10])
+    await ctx.respond(summary, parse_mode="HTML", rich=False)

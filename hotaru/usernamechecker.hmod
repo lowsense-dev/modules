@@ -1,0 +1,685 @@
+HOTARU = {
+    "id": "usernamechecker",
+    "name": "UsernameChecker",
+    "version": "1.0.0",
+    "developer": "@angelmeowings",
+    "commands": ["un"],
+    "aliases": {
+        "uchk": "un",
+    },
+    "capabilities": [],
+    "requires": [],
+    "config_schema": {
+        "channel_text": {
+            "type": "str",
+            "default": "@{me}",
+            "description": "Message sent to the created channel when claiming ({me}, {username}; empty to skip)",
+        },
+        "channel_about": {
+            "type": "str",
+            "default": "@{me}",
+            "description": "Channel description/bio when claiming ({me}, {username}; empty to skip)",
+        },
+        "channel_title": {
+            "type": "str",
+            "default": "{username}",
+            "description": "Channel title when claiming ({me}, {username})",
+        },
+    },
+    "lexicon": {
+        "en": {
+            "description": "Check Telegram username availability and claim it on a channel via interactive screen.",
+            "commands": {
+                "un": {
+                    "description": "Check username availability and claim it on a channel",
+                },
+            },
+        },
+        "ru": {
+            "description": "Проверка доступности юзернейма Telegram и занятие на канал через интерактивный экран.",
+            "commands": {
+                "un": {
+                    "description": "Проверить доступность юзернейма и занять на канал",
+                },
+            },
+        },
+    },
+}
+
+import html
+import re
+from typing import Any
+
+_ICONS = {
+    "search": (5874960879434338403, "🔎"),
+    "check": (5776375003280838798, "✅"),
+    "cross": (5778527486270770928, "❌"),
+    "diamond": (5963312935148195483, "💎"),
+    "user": (5771887475421090729, "👤"),
+    "channel": (5771695636411847302, "📢"),
+    "group": (5942877472163892475, "👥"),
+    "refresh": (5839200986022812209, "🔄"),
+    "warn": (5881702736843511327, "⚠️"),
+    "ban": (5872829476143894491, "🚫"),
+    "link": (5877465816030515018, "🔗"),
+    "info": (5879785854284599288, "ℹ️"),
+    "edit": (5879841310902324730, "✏️"),
+    "web": (5879585266426973039, "🌐"),
+    "plus": (5877219383691972108, "➕"),
+}
+
+_TG_URL_RE = re.compile(r"(?:https?://)?(?:www\.)?(?:t\.me|telegram\.me)/([^\s/?#]+)", re.IGNORECASE)
+_AT_MENTION_RE = re.compile(r"@([^\s/?#]+)")
+_USERNAME_TOKEN_RE = re.compile(r"@?([A-Za-z][A-Za-z0-9_]{2,31})")
+_FLOOD_SECONDS_RE = re.compile(r"(?:FLOOD_WAIT_?|WAIT OF |SECONDS[=:\s]+)(\d+)", re.IGNORECASE)
+_ANY_INT_RE = re.compile(r"(\d+)")
+
+_STRINGS = {
+    "en": {
+        "usage": "{icon} Pass a username: <code>{prefix}un @username</code>",
+        "title": "Username check",
+        "field_username": "Username",
+        "field_status": "Status",
+        "field_account": "Account",
+        "field_channel": "Channel",
+        "field_holder": "Holder",
+        "field_post": "Auto-post",
+        "field_error": "Details",
+        "field_id": "Channel ID",
+        "status_free": "Available",
+        "status_partial": "Partially available",
+        "status_fragment": "Fragment (collectible)",
+        "status_taken": "Occupied",
+        "status_invalid": "Invalid",
+        "status_flood": "FloodWait ({seconds}s)",
+        "status_error": "Error",
+        "yes": "Free",
+        "no": "Busy",
+        "acc_sandbox_note": "Account claiming is blocked by Hotaru sandbox policy (account.updateUsername).",
+        "btn_claim_ch": "Claim channel",
+        "btn_recheck": "Recheck",
+        "btn_open": "Open",
+        "btn_fragment": "Fragment",
+        "btn_close": "Close",
+        "toast_rechecked": "Updated",
+        "toast_taken": "Username is no longer free",
+        "toast_ch_ok": "Channel @{username} created",
+        "claimed_ch_title": "Claimed on channel",
+        "post_skipped": "disabled",
+        "post_error": "failed: {error}",
+        "kind_user": "User",
+        "kind_bot": "Bot",
+        "kind_channel": "Channel",
+        "kind_group": "Group",
+        "err_too_many": "Too many public channels on this account",
+        "err_flood": "FloodWait: wait {seconds}s",
+        "err_rpc": "{kind}: {detail}",
+    },
+    "ru": {
+        "usage": "{icon} Укажи юзернейм: <code>{prefix}un @username</code>",
+        "title": "Проверка юзернейма",
+        "field_username": "Юзернейм",
+        "field_status": "Статус",
+        "field_account": "Аккаунт",
+        "field_channel": "Канал",
+        "field_holder": "Владелец",
+        "field_post": "Автопост",
+        "field_error": "Детали",
+        "field_id": "ID канала",
+        "status_free": "Свободен",
+        "status_partial": "Частично свободен",
+        "status_fragment": "Fragment (коллекционный)",
+        "status_taken": "Занят",
+        "status_invalid": "Некорректный",
+        "status_flood": "FloodWait ({seconds}с)",
+        "status_error": "Ошибка",
+        "yes": "Да",
+        "no": "Нет",
+        "acc_sandbox_note": "Занятие на аккаунт заблокировано политикой песочницы Hotaru (account.updateUsername).",
+        "btn_claim_ch": "Занять (тгк)",
+        "btn_recheck": "Обновить",
+        "btn_open": "Открыть",
+        "btn_fragment": "Fragment",
+        "btn_close": "Закрыть",
+        "toast_rechecked": "Обновлено",
+        "toast_taken": "Юзернейм уже недоступен",
+        "toast_ch_ok": "Канал @{username} создан",
+        "claimed_ch_title": "Занято каналом",
+        "post_skipped": "выключен",
+        "post_error": "ошибка: {error}",
+        "kind_user": "Пользователь",
+        "kind_bot": "Бот",
+        "kind_channel": "Канал",
+        "kind_group": "Группа",
+        "err_too_many": "Лимит публичных каналов на аккаунте",
+        "err_flood": "FloodWait: подожди {seconds}с",
+        "err_rpc": "{kind}: {detail}",
+    },
+}
+
+
+class _SafeFormatDict(dict):
+    def __missing__(self, key: str) -> str:
+        return "{" + key + "}"
+
+
+def _s(ctx: Any, key: str, **params: Any) -> str:
+    lang = str(getattr(getattr(ctx, "i18n", None), "language", "en") or "en").lower().split("-")[0]
+    table = _STRINGS.get(lang, _STRINGS["en"])
+    text = table.get(key) or _STRINGS["en"].get(key, key)
+    return text.format(**params) if params else text
+
+
+def _prefix(ctx: Any) -> str:
+    msg = getattr(ctx, "_msg", None)
+    if isinstance(msg, dict) and msg.get("prefix"):
+        return str(msg["prefix"])
+    try:
+        value = ctx.get_prefix()
+        if value:
+            return str(value)
+    except Exception:
+        pass
+    return "."
+
+
+def _icon(name: str) -> str:
+    eid, fallback = _ICONS[name]
+    return f'<tg-emoji emoji-id="{eid}">{fallback}</tg-emoji>'
+
+
+def _normalize_username(raw: str) -> str:
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    url_match = _TG_URL_RE.search(text)
+    if url_match:
+        return url_match.group(1).lstrip("@").rstrip(".,;:!?)\"'")
+    at_match = _AT_MENTION_RE.search(text)
+    if at_match:
+        return at_match.group(1).rstrip(".,;:!?)\"'")
+    text = text.split("?", 1)[0].split("#", 1)[0].strip("/")
+    if "/" in text:
+        text = text.split("/", 1)[0]
+    match = _USERNAME_TOKEN_RE.fullmatch(text)
+    if match:
+        return match.group(1)
+    match = _USERNAME_TOKEN_RE.search(text)
+    return match.group(1) if match else text.strip()
+
+
+def _format_template(template: str, username: str, me: dict[str, Any]) -> str:
+    raw = (template or "").strip()
+    if not raw:
+        return ""
+    me_name = me.get("username") if isinstance(me, dict) else None
+    if isinstance(me_name, str) and me_name:
+        return raw.format_map(_SafeFormatDict(me=me_name, username=username))
+    first = str(me.get("first_name") or "").strip() if isinstance(me, dict) else ""
+    uid = str(me.get("id") or "").strip() if isinstance(me, dict) else ""
+    fallback = first or uid
+    rendered = raw.replace("@{me}", fallback)
+    return rendered.format_map(_SafeFormatDict(me=fallback, username=username))
+
+
+def _cfg_str(ctx: Any, key: str, default: str) -> str:
+    cfg = ctx.config if hasattr(ctx, "config") else {}
+    if isinstance(cfg, dict) and key in cfg and cfg[key] is not None:
+        return str(cfg[key])
+    return default
+
+
+def _unwrap_result(value: Any) -> Any:
+    if isinstance(value, dict) and "result" in value and isinstance(value["result"], dict):
+        return value["result"]
+    return value
+
+
+def _as_bool(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, dict):
+        if "result" in value:
+            return _as_bool(value["result"])
+        ctor = str(value.get("_", "")).lower()
+        if ctor == "booltrue":
+            return True
+        if ctor == "boolfalse":
+            return False
+    return bool(value)
+
+
+def _classify_rpc_error(exc: BaseException) -> tuple[str, int]:
+    raw = f"{type(exc).__name__} {exc}"
+    upper = raw.upper()
+    if "USERNAME_PURCHASE_AVAILABLE" in upper or "USERNAMEPURCHASEAVAILABLE" in upper:
+        return ("fragment", 0)
+    if "USERNAME_INVALID" in upper or "USERNAMEINVALID" in upper:
+        return ("invalid", 0)
+    if "FLOOD_WAIT" in upper or "FLOODWAIT" in upper:
+        seconds = getattr(exc, "seconds", None)
+        if isinstance(seconds, int) and seconds > 0:
+            return ("flood", seconds)
+        match = _FLOOD_SECONDS_RE.search(raw) or _ANY_INT_RE.search(raw)
+        return ("flood", int(match.group(1)) if match else 0)
+    if "CHANNELS_ADMIN_PUBLIC_TOO_MUCH" in upper or "CHANNELSADMINPUBLICTOOMUCH" in upper:
+        return ("too_many", 0)
+    if "USERNAME_NOT_OCCUPIED" in upper or "USERNAMENOTOCCUPIED" in upper:
+        return ("not_occupied", 0)
+    if "USERNAME_OCCUPIED" in upper or "USERNAMEOCCUPIED" in upper:
+        return ("occupied", 0)
+    if "USERNAME_NOT_MODIFIED" in upper or "USERNAMENOTMODIFIED" in upper:
+        return ("not_modified", 0)
+    return ("rpc", 0)
+
+
+async def _get_me(ctx: Any) -> dict[str, Any]:
+    try:
+        raw = _unwrap_result(await ctx.user_details(id="me"))
+    except Exception:
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    users = raw.get("users")
+    if isinstance(users, list):
+        for item in users:
+            if isinstance(item, dict) and item.get("self"):
+                return item
+        for item in users:
+            if isinstance(item, dict):
+                return item
+    if str(raw.get("_", "")).lower() == "user" or "id" in raw:
+        return raw
+    return {}
+
+
+def _extract_holder(ctx: Any, entity: Any) -> dict[str, Any] | None:
+    if not isinstance(entity, dict):
+        return None
+    ident = entity.get("id")
+    if not isinstance(ident, int):
+        return None
+    ctor = str(entity.get("_", "")).lower()
+    if ctor == "user" or ("first_name" in entity and "title" not in entity):
+        kind = _s(ctx, "kind_bot") if entity.get("bot") else _s(ctx, "kind_user")
+        name = " ".join(
+            part for part in (str(entity.get("first_name") or ""), str(entity.get("last_name") or "")) if part
+        ).strip() or str(ident)
+        return {"kind": kind, "name": name, "id": ident, "icon": "user"}
+    if ctor in {"channel", "channelforbidden"}:
+        is_mega = bool(entity.get("megagroup"))
+        kind = _s(ctx, "kind_group") if is_mega else _s(ctx, "kind_channel")
+        return {
+            "kind": kind,
+            "name": str(entity.get("title") or ident),
+            "id": ident,
+            "icon": "group" if is_mega else "channel",
+        }
+    if ctor in {"chat", "chatforbidden"} or "title" in entity:
+        return {
+            "kind": _s(ctx, "kind_group"),
+            "name": str(entity.get("title") or ident),
+            "id": ident,
+            "icon": "group",
+        }
+    return None
+
+
+def _extract_created_channel(created: Any) -> dict[str, Any] | None:
+    data = _unwrap_result(created)
+    if not isinstance(data, dict):
+        return None
+    chats = data.get("chats")
+    if isinstance(chats, list):
+        for item in chats:
+            if isinstance(item, dict) and str(item.get("_", "")).lower() == "channel" and isinstance(item.get("id"), int):
+                return item
+        for item in chats:
+            if isinstance(item, dict) and isinstance(item.get("id"), int):
+                return item
+    if isinstance(data.get("id"), int):
+        return data
+    return None
+
+
+async def _inspect_username(ctx: Any, username: str) -> dict[str, Any]:
+    info: dict[str, Any] = {
+        "username": username,
+        "status": "error",
+        "acc_free": False,
+        "ch_free": False,
+        "fragment": False,
+        "holder": None,
+        "detail": "",
+        "flood_seconds": 0,
+    }
+
+    try:
+        info["acc_free"] = _as_bool(await ctx.check_profile_username(username=username))
+    except Exception as exc:
+        kind, secs = _classify_rpc_error(exc)
+        if kind == "fragment":
+            info["fragment"] = True
+            info["status"] = "fragment"
+        elif kind == "invalid":
+            info["status"] = "invalid"
+            return info
+        elif kind == "flood":
+            info["status"] = "flood"
+            info["flood_seconds"] = secs
+            return info
+        elif kind == "occupied":
+            info["acc_free"] = False
+        else:
+            info["detail"] = f"{type(exc).__name__}: {exc}"
+
+    if not info["fragment"]:
+        try:
+            info["ch_free"] = _as_bool(
+                await ctx.check_channel_username(
+                    channel={"_": "inputChannelEmpty"},
+                    username=username,
+                )
+            )
+        except Exception as exc:
+            kind, secs = _classify_rpc_error(exc)
+            if kind == "fragment":
+                info["fragment"] = True
+                info["status"] = "fragment"
+            elif kind == "invalid":
+                info["status"] = "invalid"
+                return info
+            elif kind == "flood":
+                info["status"] = "flood"
+                info["flood_seconds"] = secs
+                return info
+            elif kind == "occupied":
+                info["ch_free"] = False
+            elif not info["detail"]:
+                info["detail"] = f"{type(exc).__name__}: {exc}"
+
+    if info["acc_free"] and info["ch_free"]:
+        info["status"] = "free"
+        return info
+    if info["acc_free"] or info["ch_free"]:
+        info["status"] = "partial"
+        return info
+
+    try:
+        entity = await ctx.resolve(username)
+        holder = _extract_holder(ctx, entity)
+        if holder is not None:
+            info["holder"] = holder
+        if not info["fragment"] and holder is not None:
+            info["status"] = "taken"
+    except Exception as exc:
+        kind, secs = _classify_rpc_error(exc)
+        if kind == "not_occupied":
+            if not info["fragment"]:
+                info["status"] = "error" if info["detail"] else "taken"
+        elif kind == "invalid":
+            info["status"] = "invalid"
+        elif kind == "flood":
+            info["status"] = "flood"
+            info["flood_seconds"] = secs
+        elif not info["fragment"]:
+            info["status"] = "error"
+            info["detail"] = f"{type(exc).__name__}: {exc}"
+
+    if not info["fragment"] and info["status"] == "error" and not info["detail"]:
+        info["status"] = "taken"
+
+    return info
+
+
+def _build_screen(
+    ctx: Any,
+    info: dict[str, Any],
+    me: dict[str, Any],
+    *,
+    notice: str | None = None,
+    toast: str | None = None,
+) -> dict[str, Any]:
+    username = info["username"]
+    status = info["status"]
+    esc = lambda value: html.escape(str(value), quote=False)
+
+    status_map = {
+        "free": ("check", _s(ctx, "status_free")),
+        "partial": ("warn", _s(ctx, "status_partial")),
+        "fragment": ("diamond", _s(ctx, "status_fragment")),
+        "taken": ("ban", _s(ctx, "status_taken")),
+        "invalid": ("cross", _s(ctx, "status_invalid")),
+        "flood": ("warn", _s(ctx, "status_flood", seconds=info["flood_seconds"])),
+        "error": ("cross", _s(ctx, "status_error")),
+    }
+    st_icon, st_text = status_map.get(status, ("info", status))
+
+    lines = [
+        f"{_icon('search')} <b>{esc(_s(ctx, 'title'))}</b>",
+        "",
+        f"{_icon('link')} {esc(_s(ctx, 'field_username'))}: <code>@{esc(username)}</code>",
+        f"{_icon(st_icon)} {esc(_s(ctx, 'field_status'))}: <b>{esc(st_text)}</b>",
+    ]
+
+    if status in {"free", "partial"}:
+        acc_lbl = (
+            f"{_icon('check')} {esc(_s(ctx, 'yes'))}"
+            if info["acc_free"]
+            else f"{_icon('cross')} {esc(_s(ctx, 'no'))}"
+        )
+        ch_lbl = (
+            f"{_icon('check')} {esc(_s(ctx, 'yes'))}"
+            if info["ch_free"]
+            else f"{_icon('cross')} {esc(_s(ctx, 'no'))}"
+        )
+        lines.append(f"{_icon('user')} {esc(_s(ctx, 'field_account'))}: {acc_lbl}")
+        lines.append(f"{_icon('channel')} {esc(_s(ctx, 'field_channel'))}: {ch_lbl}")
+        if info["ch_free"]:
+            post_preview = _format_template(_cfg_str(ctx, "channel_text", "@{me}"), username, me)
+            if post_preview:
+                lines.append(f"{_icon('edit')} {esc(_s(ctx, 'field_post'))}: <code>{esc(post_preview)}</code>")
+            else:
+                lines.append(f"{_icon('edit')} {esc(_s(ctx, 'field_post'))}: <i>{esc(_s(ctx, 'post_skipped'))}</i>")
+        if info["acc_free"]:
+            lines.append("")
+            lines.append(f"{_icon('info')} <i>{esc(_s(ctx, 'acc_sandbox_note'))}</i>")
+
+    if info["holder"]:
+        holder = info["holder"]
+        lines.append(
+            f"{_icon(holder['icon'])} {esc(_s(ctx, 'field_holder'))}: "
+            f"{esc(holder['kind'])}: <b>{esc(holder['name'])}</b> (<code>{holder['id']}</code>)"
+        )
+
+    if info["detail"]:
+        lines.append(f"{_icon('info')} {esc(_s(ctx, 'field_error'))}: <code>{esc(info['detail'][:160])}</code>")
+
+    if notice:
+        lines.append("")
+        lines.append(f"{_icon('warn')} <i>{esc(notice)}</i>")
+
+    rows: list[list[dict[str, Any]]] = []
+    if info["ch_free"]:
+        rows.append(
+            [
+                {
+                    "text": f"📢 {_s(ctx, 'btn_claim_ch')}",
+                    "k": "go",
+                    "f": "screen_claim_channel",
+                    "a": {"u": username},
+                    "style": "success",
+                }
+            ]
+        )
+
+    util_row: list[dict[str, Any]] = [
+        {
+            "text": f"🔄 {_s(ctx, 'btn_recheck')}",
+            "k": "go",
+            "f": "screen_recheck",
+            "a": {"u": username},
+            "style": "primary",
+        }
+    ]
+    if status in {"taken", "fragment"}:
+        util_row.append(
+            {
+                "text": f"🔗 {_s(ctx, 'btn_open')}",
+                "url": f"https://t.me/{username}",
+            }
+        )
+    if status == "fragment":
+        util_row.append(
+            {
+                "text": f"💎 {_s(ctx, 'btn_fragment')}",
+                "url": f"https://fragment.com/username/{username}",
+            }
+        )
+    rows.append(util_row)
+    rows.append(
+        [
+            {
+                "text": f"✕ {_s(ctx, 'btn_close')}",
+                "k": "close",
+                "style": "danger",
+            }
+        ]
+    )
+
+    options: dict[str, Any] = {}
+    if toast:
+        options["toast"] = toast
+    return ctx.screens.screen("\n".join(lines), rows, **options)
+
+
+async def command_un(ctx: Any, invocation: Any) -> None:
+    raw = str(getattr(invocation, "raw_args", "") or "").strip()
+    if not raw:
+        args = getattr(invocation, "args", ()) or ()
+        raw = " ".join(str(part) for part in args).strip()
+    if not raw:
+        try:
+            raw = (await ctx.reply_text()) or ""
+        except Exception:
+            raw = ""
+
+    username = _normalize_username(raw)
+    if not username:
+        await ctx.respond(
+            _s(ctx, "usage", icon=_icon("info"), prefix=html.escape(_prefix(ctx), quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+        return
+
+    me = await _get_me(ctx)
+    info = await _inspect_username(ctx, username)
+    screen = _build_screen(ctx, info, me)
+    try:
+        await ctx.screens.show(screen)
+    except Exception:
+        await ctx.respond(screen["text"], parse_mode="HTML", rich=False)
+
+
+async def screen_recheck(ctx: Any, nav: Any) -> dict[str, Any] | None:
+    username = _normalize_username(str(nav.arg("u") or ""))
+    if not username:
+        await nav.answer(_s(ctx, "status_invalid"), alert=True)
+        return None
+    me = await _get_me(ctx)
+    info = await _inspect_username(ctx, username)
+    return _build_screen(ctx, info, me, toast=_s(ctx, "toast_rechecked"))
+
+
+async def screen_claim_channel(ctx: Any, nav: Any) -> dict[str, Any] | None:
+    username = _normalize_username(str(nav.arg("u") or ""))
+    if not username:
+        await nav.answer(_s(ctx, "status_invalid"), alert=True)
+        return None
+
+    me = await _get_me(ctx)
+    info = await _inspect_username(ctx, username)
+    if not info["ch_free"]:
+        msg = _s(ctx, "toast_taken")
+        return _build_screen(ctx, info, me, notice=msg, toast=msg)
+
+    title = _format_template(_cfg_str(ctx, "channel_title", "{username}"), username, me) or username
+    about = _format_template(_cfg_str(ctx, "channel_about", "@{me}"), username, me)
+    post_text = _format_template(_cfg_str(ctx, "channel_text", "@{me}"), username, me)
+
+    ch_id = 0
+    input_peer: dict[str, Any] | None = None
+    try:
+        created = await ctx.create_channel(
+            title=title[:128],
+            about=about[:255],
+            broadcast=True,
+        )
+        ch = _extract_created_channel(created)
+        if ch is None or not isinstance(ch.get("id"), int):
+            raise RuntimeError("CHANNEL_CREATE_FAILED")
+        ch_id = int(ch["id"])
+        ch_hash = ch.get("access_hash")
+        if not isinstance(ch_hash, int):
+            ch_hash = 0
+        input_channel = {"_": "inputChannel", "channel_id": ch_id, "access_hash": ch_hash}
+        input_peer = {"_": "inputPeerChannel", "channel_id": ch_id, "access_hash": ch_hash}
+        try:
+            await ctx.set_channel_username(channel=input_channel, username=username)
+        except Exception:
+            try:
+                await ctx.remove_channel(channel=input_channel)
+            except Exception:
+                pass
+            raise
+    except Exception as exc:
+        kind, secs = _classify_rpc_error(exc)
+        if kind == "too_many":
+            msg = _s(ctx, "err_too_many")
+            return _build_screen(ctx, info, me, notice=msg, toast=msg)
+        if kind == "flood":
+            msg = _s(ctx, "err_flood", seconds=secs)
+            return _build_screen(ctx, info, me, notice=msg, toast=msg)
+        if kind == "occupied":
+            msg = _s(ctx, "toast_taken")
+            return _build_screen(ctx, info, me, notice=msg, toast=msg)
+        msg = _s(ctx, "err_rpc", kind=type(exc).__name__, detail=str(exc))
+        return _build_screen(ctx, info, me, notice=msg, toast=type(exc).__name__)
+
+    esc = lambda value: html.escape(str(value), quote=False)
+    post_status = f"<i>{esc(_s(ctx, 'post_skipped'))}</i>"
+    if post_text and input_peer is not None:
+        try:
+            await ctx.send_text(post_text, peer=input_peer, parse_mode="html")
+            post_status = f"<code>{esc(post_text)}</code>"
+        except Exception as exc:
+            post_status = esc(_s(ctx, "post_error", error=f"{type(exc).__name__}: {exc}"))
+
+    lines = [
+        f"{_icon('check')} <b>{esc(_s(ctx, 'claimed_ch_title'))}</b>",
+        "",
+        f"{_icon('channel')} {esc(_s(ctx, 'field_username'))}: <code>@{esc(username)}</code>",
+        f"{_icon('info')} {esc(_s(ctx, 'field_id'))}: <code>{ch_id}</code>",
+        f"{_icon('edit')} {esc(_s(ctx, 'field_post'))}: {post_status}",
+    ]
+    rows = [
+        [
+            {
+                "text": f"🔗 {_s(ctx, 'btn_open')}",
+                "url": f"https://t.me/{username}",
+            }
+        ],
+        [
+            {
+                "text": f"✕ {_s(ctx, 'btn_close')}",
+                "k": "close",
+                "style": "danger",
+            }
+        ],
+    ]
+    return ctx.screens.screen(
+        "\n".join(lines),
+        rows,
+        toast=_s(ctx, "toast_ch_ok", username=username),
+    )

@@ -1,0 +1,1964 @@
+HOTARU = {
+    "id": "spotifymod",
+    "name": "SpotifyMod",
+    "version": "1.0.0",
+    "developer": "@opensloper",
+    "commands": [
+        "sauth",
+        "scode",
+        "unauth",
+        "stokrefresh",
+        "snow",
+        "snowt",
+        "ssearch",
+        "splaylists",
+        "splaylistadd",
+        "splaylistrem",
+        "splaylistcreate",
+        "splaylistdelete",
+        "sbio",
+        "svolume",
+        "sdevice",
+        "srepeat",
+        "sderepeat",
+        "snext",
+        "sresume",
+        "spause",
+        "sback",
+        "sbegin",
+        "slike",
+        "sunlike",
+    ],
+    "aliases": {
+        "stokr": "stokrefresh",
+        "sn": "snow",
+        "snt": "snowt",
+        "sq": "ssearch",
+        "spls": "splaylists",
+        "spla": "splaylistadd",
+        "splr": "splaylistrem",
+        "splc": "splaylistcreate",
+        "spld": "splaylistdelete",
+        "sv": "svolume",
+        "sd": "sdevice",
+    },
+    "inline_commands": ["sq", "ssearch"],
+    "watchers": ["spdl"],
+    "tasks": {
+        "autobio": {"interval": 30.0, "autostart": True},
+        "token_refresh": {"interval": 300.0, "autostart": True},
+    },
+    "capabilities": ["net", "state", "assets", "shell"],
+    "requires": ["Pillow"],
+    "config_schema": {
+        "show_banner": {
+            "type": "bool",
+            "default": True,
+            "description": "Show banner with track info",
+            "category": "Banner",
+        },
+        "custom_text": {
+            "type": "str",
+            "default": '<tg-emoji emoji-id="6007938409857815902">🎧</tg-emoji> <b>Now playing:</b> {track} — {artists}\n<tg-emoji emoji-id="5877465816030515018">🔗</tg-emoji> <b><a href="{songlink}">song.link</a></b>',
+            "description": "Custom text supporting {track}, {artists}, {album}, {playlist}, {playlist_owner}, {spotify_url}, {songlink}, {progress}, {duration}, {device}",
+            "category": "General",
+        },
+        "font": {
+            "type": "str",
+            "default": "https://raw.githubusercontent.com/kamekuro/assets/master/fonts/Onest-Bold.ttf",
+            "description": "Custom font URL (.ttf)",
+            "category": "Banner",
+        },
+        "auto_bio_template": {
+            "type": "str",
+            "default": "🎧 {title} - {artist}",
+            "description": "Template for Spotify AutoBio supporting {artist} and {title}",
+            "category": "AutoBio",
+        },
+        "bio_update_delay": {
+            "type": "int",
+            "default": 30,
+            "minimum": 10,
+            "maximum": 600,
+            "description": "Minimum interval between AutoBio updates in seconds",
+            "category": "AutoBio",
+        },
+        "ytdlp_path": {
+            "type": "str",
+            "default": "",
+            "description": "Optional path to yt-dlp binary visible inside sandbox (e.g. /usr/bin/yt-dlp)",
+            "category": "Download",
+        },
+        "cookies_path": {
+            "type": "str",
+            "default": "",
+            "description": "Optional cookies file name inside the module workspace for yt-dlp",
+            "category": "Download",
+        },
+        "banner_version": {
+            "type": "choice",
+            "options": ["horizontal", "vertical", "ultra"],
+            "default": "horizontal",
+            "description": "Banner layout style",
+            "category": "Banner",
+        },
+        "blur_intensity": {
+            "type": "int",
+            "default": 40,
+            "minimum": 0,
+            "maximum": 200,
+            "description": "Background blur intensity",
+            "category": "Banner",
+        },
+    },
+    "lexicon": {
+        "en": {
+            "description": "Spotify playback control, currently playing track banners, AutoBio, playlist management, and track downloads.",
+            "commands": {
+                "sauth": {"description": "Get Spotify authorization link"},
+                "scode": {"description": "Complete authorization with callback URL or code"},
+                "unauth": {"description": "Log out of Spotify account"},
+                "stokrefresh": {"description": "Refresh Spotify authorization token (alias: stokr)"},
+                "snow": {"description": "Show currently playing track card (alias: sn)"},
+                "snowt": {"description": "Download currently playing track (alias: snt)"},
+                "ssearch": {"description": "Search Spotify tracks or download by number (alias: sq)"},
+                "splaylists": {"description": "List your editable playlists (alias: spls)"},
+                "splaylistadd": {"description": "Add current track to playlist by number (alias: spla)"},
+                "splaylistrem": {"description": "Remove current track from playlist by number (alias: splr)"},
+                "splaylistcreate": {"description": "Create a new Spotify playlist (alias: splc)"},
+                "splaylistdelete": {"description": "Delete/unfollow playlist by number (alias: spld)"},
+                "sbio": {"description": "Toggle streaming currently playing track to Telegram bio"},
+                "svolume": {"description": "Change playback volume 0-100 (alias: sv)"},
+                "sdevice": {"description": "List or switch Spotify playback device (alias: sd)"},
+                "srepeat": {"description": "Enable single-track repeat"},
+                "sderepeat": {"description": "Disable single-track repeat"},
+                "snext": {"description": "Skip to next track"},
+                "sresume": {"description": "Resume Spotify playback"},
+                "spause": {"description": "Pause Spotify playback"},
+                "sback": {"description": "Switch to previous track"},
+                "sbegin": {"description": "Restart current track from 0:00"},
+                "slike": {"description": "Save current track to your library"},
+                "sunlike": {"description": "Remove current track from your library"},
+            },
+            "inline_commands": {
+                "sq": {"title": "Spotify Search", "description": "Search Spotify tracks and download"},
+                "ssearch": {"title": "Spotify Search", "description": "Search Spotify tracks and download"},
+            },
+        },
+        "ru": {
+            "description": "Управление Spotify, карточки играющих треков с баннерами, AutoBio, плейлисты и скачивание треков.",
+            "commands": {
+                "sauth": {"description": "Получить ссылку для авторизации Spotify"},
+                "scode": {"description": "Вставить ссылку/код авторизации Spotify"},
+                "unauth": {"description": "Выйти из аккаунта Spotify"},
+                "stokrefresh": {"description": "Обновить токен авторизации (алиас: stokr)"},
+                "snow": {"description": "Показать карточку играющего трека (алиас: sn)"},
+                "snowt": {"description": "Скачать играющий трек (алиас: snt)"},
+                "ssearch": {"description": "Поиск треков Spotify или скачивание по номеру (алиас: sq)"},
+                "splaylists": {"description": "Список ваших плейлистов (алиас: spls)"},
+                "splaylistadd": {"description": "Добавить текущий трек в плейлист по номеру (алиас: spla)"},
+                "splaylistrem": {"description": "Удалить текущий трек из плейлиста по номеру (алиас: splr)"},
+                "splaylistcreate": {"description": "Создать новый плейлист (алиас: splc)"},
+                "splaylistdelete": {"description": "Удалить плейлист по номеру (алиас: spld)"},
+                "sbio": {"description": "Переключить трансляцию трека в био Telegram"},
+                "svolume": {"description": "Изменить громкость 0-100 (алиас: sv)"},
+                "sdevice": {"description": "Список или переключение устройства Spotify (алиас: sd)"},
+                "srepeat": {"description": "Включить повтор трека"},
+                "sderepeat": {"description": "Отключить повтор трека"},
+                "snext": {"description": "Следующий трек"},
+                "sresume": {"description": "Продолжить воспроизведение"},
+                "spause": {"description": "Поставить на паузу"},
+                "sback": {"description": "Предыдущий трек"},
+                "sbegin": {"description": "Перезапустить трек с начала"},
+                "slike": {"description": "Лайкнуть играющий трек"},
+                "sunlike": {"description": "Убрать лайк с играющего трека"},
+            },
+            "inline_commands": {
+                "sq": {"title": "Поиск Spotify", "description": "Поиск и скачивание треков Spotify"},
+                "ssearch": {"title": "Поиск Spotify", "description": "Поиск и скачивание треков Spotify"},
+            },
+        },
+    },
+}
+
+import asyncio
+import base64
+import contextlib
+import hashlib
+import html
+import io
+import json
+import os
+import re
+import secrets
+import shlex
+import shutil
+import textwrap
+import time
+import urllib.parse
+from typing import Any
+
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+
+_CLIENT_ID = "e0708753ab60499c89ce263de9b4f57a"
+_CLIENT_SECRET = "80c927166c664ee98a43a2c0e2981b4a"
+_REDIRECT_URI = "https://thefsch.github.io/spotify/"
+_SCOPE = (
+    "user-read-playback-state playlist-read-private playlist-read-collaborative "
+    "user-modify-playback-state user-library-modify "
+    "playlist-modify-public playlist-modify-private"
+)
+_AUTH_URL = "https://accounts.spotify.com/authorize"
+_TOKEN_URL = "https://accounts.spotify.com/api/token"
+_API_BASE = "https://api.spotify.com/v1"
+
+_FONT_CACHE: dict[str, bytes] = {}
+_INLINE_UNTIL: float = 0.0
+_PLACEHOLDER_RE = re.compile(r"\{([a-z_]+)\}")
+_SPDL_RE = re.compile(r"spdl_([0-9a-f]+)_(\d+)")
+
+_STRINGS = {
+    "en": {
+        "need_auth": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Please execute </b><code>{prefix}sauth</code><b> before performing this action.</b>',
+        "on_repeat": '<tg-emoji emoji-id="5258420634785947640">🔄</tg-emoji> <b>Set on-repeat.</b>',
+        "off_repeat": '<tg-emoji emoji-id="5260687119092817530">🔄</tg-emoji> <b>Stopped track repeat.</b>',
+        "skipped": '<tg-emoji emoji-id="6037622221625626773">➡️</tg-emoji> <b>Skipped track.</b>',
+        "playing": '<tg-emoji emoji-id="5773626993010546707">▶️</tg-emoji> <b>Playing...</b>',
+        "back": '<tg-emoji emoji-id="6039539366177541657">⬅️</tg-emoji> <b>Switched to previous track</b>',
+        "paused": '<tg-emoji emoji-id="5774077015388852135">❌</tg-emoji> <b>Pause</b>',
+        "restarted": '<tg-emoji emoji-id="5843596438373667352">✅️</tg-emoji> <b>Playing track from the beginning</b>',
+        "liked": '<tg-emoji emoji-id="5258179403652801593">❤️</tg-emoji> <b>Liked current playback</b>',
+        "unlike": '<tg-emoji emoji-id="5774077015388852135">❌</tg-emoji> <b>Unliked current playback</b>',
+        "err": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>An error occurred.</b>\n<code>{err}</code>',
+        "already_authed": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Already authorized</b>',
+        "authed": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Authentication successful</b>',
+        "deauth": '<tg-emoji emoji-id="5877341274863832725">🚪</tg-emoji> <b>Successfully logged out of account</b>',
+        "auth": '<tg-emoji emoji-id="5778168620278354602">🔗</tg-emoji> <a href="{url}">Follow this link</a>, allow access, then enter <code>{prefix}scode https://...</code> with the link you received.',
+        "no_code": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Please provide the redirect URL or code:</b> <code>{prefix}scode https://...</code>',
+        "no_music": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>No music is playing!</b>',
+        "dl_err": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Failed to download track.</b>',
+        "volume_changed": '<tg-emoji emoji-id="5890997763331591703">🔊</tg-emoji> <b>Volume changed to {vol}%.</b>',
+        "volume_invalid": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Volume level must be a number between 0 and 100.</b>',
+        "no_volume_arg": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Please specify a volume level between 0 and 100.</b>',
+        "no_search_query": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Please specify a search query.</b>',
+        "no_tracks_found": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>No tracks found for {query}.</b>',
+        "search_results": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Search results for {query}:</b>\n\n{items}',
+        "search_results_inline": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Found {count} results for {query}.</b>\n<b>Select a track:</b>',
+        "download_success": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Successfully downloaded {track} - {artists}</b>',
+        "device_list": '<tg-emoji emoji-id="5956561916573782596">📄</tg-emoji> <b>Available devices:</b>\n{items}',
+        "no_devices_found": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>No devices found.</b>',
+        "device_changed": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Playback transferred to {name}.</b>',
+        "invalid_device_id": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Invalid device ID. Use</b> <code>{prefix}sdevice</code> <b>to see available devices.</b>',
+        "autobio": '<tg-emoji emoji-id="6319076999105087378">🎧</tg-emoji> <b>Spotify autobio {state}</b>',
+        "no_ytdlp": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>yt-dlp not found inside the sandbox (install /usr/bin/yt-dlp or set ytdlp_path in config).</b>',
+        "snowt_failed": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Download failed</b>',
+        "uploading_banner": '\n\n<tg-emoji emoji-id="5841359499146825803">🕔</tg-emoji> <i>Uploading banner...</i>',
+        "downloading_track": '<tg-emoji emoji-id="5841359499146825803">🕔</tg-emoji> <i>Downloading track...</i>',
+        "no_playlists": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>No playlists found.</b>',
+        "playlists_list": '<tg-emoji emoji-id="5956561916573782596">📄</tg-emoji> <b>Your playlists:</b>\n\n{items}',
+        "added_to_playlist": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Added {track} to {playlist}</b>',
+        "removed_from_playlist": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Removed {track} from {playlist}</b>',
+        "invalid_playlist_index": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Invalid playlist number.</b>',
+        "no_cached_playlists": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Use {prefix}splaylists first.</b>',
+        "playlist_created": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Playlist {name} created.</b>',
+        "playlist_deleted": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Playlist {name} deleted.</b>',
+        "no_playlist_name": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Please specify a playlist name.</b>',
+        "search_expired": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Search session expired. Run search again.</b>',
+        "downloading_toast": "Downloading track...",
+        "close": "✕ Close",
+    },
+    "ru": {
+        "need_auth": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Выполни </b><code>{prefix}sauth</code><b> перед выполнением этого действия.</b>',
+        "on_repeat": '<tg-emoji emoji-id="5258420634785947640">🔄</tg-emoji> <b>Включен повтор трека.</b>',
+        "off_repeat": '<tg-emoji emoji-id="5260687119092817530">🔄</tg-emoji> <b>Повтор трека отключён.</b>',
+        "skipped": '<tg-emoji emoji-id="6037622221625626773">➡️</tg-emoji> <b>Трек пропущен.</b>',
+        "playing": '<tg-emoji emoji-id="5773626993010546707">▶️</tg-emoji> <b>Играет...</b>',
+        "back": '<tg-emoji emoji-id="6039539366177541657">⬅️</tg-emoji> <b>Переключено на предыдущий трек</b>',
+        "paused": '<tg-emoji emoji-id="5774077015388852135">❌</tg-emoji> <b>Пауза</b>',
+        "restarted": '<tg-emoji emoji-id="5843596438373667352">✅️</tg-emoji> <b>Воспроизведение трека с начала...</b>',
+        "liked": '<tg-emoji emoji-id="5258179403652801593">❤️</tg-emoji> <b>Текущий трек добавлен в избранное</b>',
+        "unlike": '<tg-emoji emoji-id="5774077015388852135">❌</tg-emoji> <b>Убрал лайк с текущего трека</b>',
+        "err": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Произошла ошибка.</b>\n<code>{err}</code>',
+        "already_authed": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Уже авторизован</b>',
+        "authed": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Успешная аутентификация</b>',
+        "deauth": '<tg-emoji emoji-id="5877341274863832725">🚪</tg-emoji> <b>Успешный выход из аккаунта</b>',
+        "auth": '<tg-emoji emoji-id="5778168620278354602">🔗</tg-emoji> <a href="{url}">Пройдите по этой ссылке</a>, разрешите вход, затем введите <code>{prefix}scode https://...</code> с ссылкой, которую вы получили.',
+        "no_code": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Укажите ссылку или код авторизации:</b> <code>{prefix}scode https://...</code>',
+        "no_music": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Музыка не играет!</b>',
+        "dl_err": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Не удалось скачать трек.</b>',
+        "volume_changed": '<tg-emoji emoji-id="5890997763331591703">🔊</tg-emoji> <b>Громкость изменена на {vol}%.</b>',
+        "volume_invalid": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Уровень громкости должен быть числом от 0 до 100.</b>',
+        "no_volume_arg": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Пожалуйста, укажите уровень громкости от 0 до 100.</b>',
+        "no_search_query": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Пожалуйста, укажите поисковый запрос.</b>',
+        "no_tracks_found": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>По запросу \'{query}\' ничего не найдено.</b>',
+        "search_results": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Результаты поиска по запросу {query}:</b>\n\n{items}',
+        "search_results_inline": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Найдено {count} результатов по запросу {query}.</b>\n<b>Выберите трек:</b>',
+        "download_success": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Трек {track} - {artists} успешно скачан.</b>',
+        "device_list": '<tg-emoji emoji-id="5956561916573782596">📄</tg-emoji> <b>Доступные устройства:</b>\n{items}',
+        "no_devices_found": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Устройства не найдены.</b>',
+        "device_changed": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Воспроизведение переключено на {name}.</b>',
+        "invalid_device_id": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Некорректный ID устройства. Используйте</b> <code>{prefix}sdevice</code> <b>чтобы увидеть доступные устройства.</b>',
+        "autobio": '<tg-emoji emoji-id="6319076999105087378">🎧</tg-emoji> <b>Обновление био: {state}</b>',
+        "no_ytdlp": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>yt-dlp не найден внутри песочницы (установите /usr/bin/yt-dlp или укажите ytdlp_path в конфиге).</b>',
+        "snowt_failed": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Ошибка скачивания.</b>',
+        "uploading_banner": '\n\n<tg-emoji emoji-id="5841359499146825803">🕔</tg-emoji> <i>Загрузка баннера...</i>',
+        "downloading_track": '<tg-emoji emoji-id="5841359499146825803">🕔</tg-emoji> <i>Скачивание трека...</i>',
+        "no_playlists": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Плейлисты не найдены.</b>',
+        "playlists_list": '<tg-emoji emoji-id="5956561916573782596">📄</tg-emoji> <b>Ваши плейлисты:</b>\n\n{items}',
+        "added_to_playlist": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Трек {track} добавлен в {playlist}</b>',
+        "removed_from_playlist": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Трек {track} удален из {playlist}</b>',
+        "invalid_playlist_index": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Неверный номер плейлиста.</b>',
+        "no_cached_playlists": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Сначала используйте {prefix}splaylists.</b>',
+        "playlist_created": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Плейлист {name} создан.</b>',
+        "playlist_deleted": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Плейлист {name} удален.</b>',
+        "no_playlist_name": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Пожалуйста, укажите название плейлиста.</b>',
+        "search_expired": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Результаты поиска устарели. Повторите поиск.</b>',
+        "downloading_toast": "Скачиваю трек...",
+        "close": "✕ Закрыть",
+    },
+}
+
+
+class _SpotifyError(RuntimeError):
+    pass
+
+
+def _lang_of(ctx: Any) -> str:
+    return str(getattr(getattr(ctx, "i18n", None), "language", "en") or "en").lower().split("-")[0]
+
+
+def _s(ctx: Any, key: str, **params: Any) -> str:
+    lang = _lang_of(ctx)
+    table = _STRINGS.get(lang, _STRINGS["en"])
+    text = table.get(key) or _STRINGS["en"].get(key, key)
+    return text.format(**params) if params else text
+
+
+def _prefix(ctx: Any) -> str:
+    msg = getattr(ctx, "_msg", None)
+    if isinstance(msg, dict) and isinstance(msg.get("prefix"), str) and msg["prefix"]:
+        return msg["prefix"]
+    return str(ctx.get_prefix() or ".")
+
+
+def _friendly_error(exc: Exception) -> str:
+    text = str(exc)
+    if "NO_ACTIVE_DEVICE" in text:
+        return "No active device"
+    if "PREMIUM_REQUIRED" in text:
+        return "Spotify Premium is required for this feature"
+    if "Insufficient client scope" in text:
+        return "Insufficient permissions. Please re-authenticate."
+    return f"{type(exc).__name__}: {text[:120]}"
+
+
+def _render_placeholders(template: str, values: dict[str, str]) -> str:
+    return _PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+
+
+def _decode_bytes(resp: dict[str, Any]) -> bytes:
+    if resp.get("truncated"):
+        raise ValueError("Response truncated")
+    status = int(resp.get("status") or 0)
+    if not 200 <= status < 300:
+        raise ValueError(f"HTTP {status}")
+    body = resp.get("body", "")
+    if resp.get("encoding") == "base64":
+        return base64.b64decode(body)
+    if isinstance(body, (bytes, bytearray)):
+        return bytes(body)
+    return str(body).encode("latin1")
+
+
+def _basic_auth_header() -> str:
+    raw = f"{_CLIENT_ID}:{_CLIENT_SECRET}".encode("utf-8")
+    return "Basic " + base64.b64encode(raw).decode("ascii")
+
+
+def _authorize_url() -> str:
+    params = urllib.parse.urlencode(
+        {
+            "client_id": _CLIENT_ID,
+            "response_type": "code",
+            "redirect_uri": _REDIRECT_URI,
+            "scope": _SCOPE,
+        }
+    )
+    return f"{_AUTH_URL}?{params}"
+
+
+def _parse_auth_code(raw: str) -> str:
+    value = raw.strip()
+    if not value:
+        return ""
+    if "code=" in value:
+        parsed = urllib.parse.urlparse(value)
+        query = urllib.parse.parse_qs(parsed.query)
+        codes = query.get("code")
+        if codes:
+            return codes[0].strip()
+    return value.split()[0].strip()
+
+
+def _parse_spotify_error(resp: dict[str, Any]) -> str:
+    status = int(resp.get("status") or 0)
+    body = str(resp.get("body") or "")
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        parsed = None
+    if isinstance(parsed, dict):
+        err = parsed.get("error")
+        if isinstance(err, dict):
+            msg = str(err.get("message") or "")
+            reason = str(err.get("reason") or "")
+            if reason and reason not in msg:
+                return f"{status} {reason}: {msg}".strip()
+            return f"{status} {msg}".strip()
+        if isinstance(err, str):
+            desc = str(parsed.get("error_description") or "")
+            return f"{status} {err}: {desc}".strip() if desc else f"{status} {err}"
+    return f"HTTP {status}: {body[:160]}"
+
+
+def _state_get(ctx: Any, key: str, default: Any = None) -> Any:
+    if ctx is not None:
+        return ctx.state.get(key, default)
+    try:
+        value = cap("state", {"op": "get", "key": key})
+    except Exception:
+        return default
+    return default if value is None else value
+
+
+def _state_set(ctx: Any, key: str, value: Any) -> None:
+    if ctx is not None:
+        ctx.state.set(key, value)
+        return
+    cap("state", {"op": "set", "key": key, "value": value})
+
+
+async def _net_req(ctx: Any, url: str, **kwargs: Any) -> dict[str, Any]:
+    if ctx is not None:
+        return await ctx.net(url, **kwargs)
+    return net(url, **kwargs)
+
+
+async def _exchange_code(ctx: Any, code: str) -> dict[str, Any]:
+    form = urllib.parse.urlencode(
+        {
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": _REDIRECT_URI,
+        }
+    )
+    resp = await _net_req(
+        ctx,
+        _TOKEN_URL,
+        method="POST",
+        headers={
+            "Authorization": _basic_auth_header(),
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body=form,
+        timeout=20.0,
+    )
+    if not 200 <= int(resp.get("status") or 0) < 300:
+        raise _SpotifyError(_parse_spotify_error(resp))
+    token = json.loads(resp.get("body") or "{}")
+    if not isinstance(token, dict) or not token.get("access_token"):
+        raise _SpotifyError("Spotify did not return an access token")
+    token["expires_at"] = time.time() + int(token.get("expires_in") or 3600)
+    _state_set(ctx, "sp_token", token)
+    return token
+
+
+async def _refresh_token(ctx: Any, token: dict[str, Any]) -> dict[str, Any]:
+    refresh = token.get("refresh_token")
+    if not isinstance(refresh, str) or not refresh:
+        raise _SpotifyError("Missing refresh token. Please re-authenticate.")
+    form = urllib.parse.urlencode(
+        {
+            "grant_type": "refresh_token",
+            "refresh_token": refresh,
+        }
+    )
+    resp = await _net_req(
+        ctx,
+        _TOKEN_URL,
+        method="POST",
+        headers={
+            "Authorization": _basic_auth_header(),
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body=form,
+        timeout=20.0,
+    )
+    if not 200 <= int(resp.get("status") or 0) < 300:
+        raise _SpotifyError(_parse_spotify_error(resp))
+    updated = json.loads(resp.get("body") or "{}")
+    if not isinstance(updated, dict) or not updated.get("access_token"):
+        raise _SpotifyError("Token refresh returned no access token")
+    if not updated.get("refresh_token"):
+        updated["refresh_token"] = refresh
+    updated["expires_at"] = time.time() + int(updated.get("expires_in") or 3600)
+    _state_set(ctx, "sp_token", updated)
+    return updated
+
+
+async def _get_valid_token(ctx: Any, *, force_refresh: bool = False) -> dict[str, Any] | None:
+    token = _state_get(ctx, "sp_token")
+    if not isinstance(token, dict) or not token.get("access_token"):
+        return None
+    expires_at = float(token.get("expires_at") or 0.0)
+    if force_refresh or (expires_at > 0 and time.time() >= expires_at - 120):
+        if token.get("refresh_token"):
+            return await _refresh_token(ctx, token)
+    return token
+
+
+async def _sp_api(
+    ctx: Any,
+    method: str,
+    path: str,
+    *,
+    params: dict[str, Any] | None = None,
+    json_body: Any = None,
+) -> Any:
+    token = await _get_valid_token(ctx)
+    if token is None:
+        raise _SpotifyError("AUTH_REQUIRED")
+
+    url = _API_BASE + path
+    for attempt in range(2):
+        headers = {"Authorization": f"Bearer {token['access_token']}"}
+        req_kwargs: dict[str, Any] = {
+            "method": method,
+            "headers": headers,
+            "timeout": 20.0,
+        }
+        if params:
+            req_kwargs["params"] = params
+        if json_body is not None:
+            req_kwargs["json"] = json_body
+        elif method in {"POST", "PUT", "DELETE"}:
+            req_kwargs["body"] = ""
+
+        resp = await _net_req(ctx, url, **req_kwargs)
+        status = int(resp.get("status") or 0)
+        if status == 401 and attempt == 0 and token.get("refresh_token"):
+            token = await _refresh_token(ctx, token)
+            continue
+        if status == 204:
+            return None
+        if not 200 <= status < 300:
+            raise _SpotifyError(_parse_spotify_error(resp))
+        body = str(resp.get("body") or "").strip()
+        if not body:
+            return None
+        try:
+            return json.loads(body)
+        except ValueError:
+            return body
+    return None
+
+
+def _short_text(text: str, limit: int = 60) -> str:
+    cleaned = " ".join(str(text).split())
+    if len(cleaned) <= limit:
+        return cleaned
+    if limit <= 3:
+        return cleaned[:limit]
+    return cleaned[: limit - 3] + "..."
+
+
+def _track_info(track_info: Any) -> tuple[str, str]:
+    if isinstance(track_info, dict):
+        track_name = str(track_info.get("name") or "Unknown")
+        artists_list = [
+            str(a["name"]) for a in (track_info.get("artists") or ())
+            if isinstance(a, dict) and a.get("name")
+        ]
+        artists = ", ".join(artists_list) if artists_list else "Unknown Artist"
+        return track_name, artists
+    if isinstance(track_info, (list, tuple)):
+        track_name = str(track_info[0]) if len(track_info) > 0 and track_info[0] else "Unknown"
+        artists = str(track_info[1]) if len(track_info) > 1 and track_info[1] else "Unknown Artist"
+        return track_name, artists
+    return "Unknown", "Unknown Artist"
+
+
+def _deterministic_bar_height(seed_text: str, index: int, low: int, high: int) -> int:
+    digest = hashlib.sha256(f"{seed_text}:{index}".encode("utf-8")).digest()
+    val = int.from_bytes(digest[:4], "big")
+    span = max(1, high - low + 1)
+    return low + (val % span)
+
+
+class _Banners:
+    def __init__(
+        self,
+        title: str,
+        artists: Any,
+        duration: int,
+        progress: int,
+        track_cover: bytes,
+        font_bytes: bytes | None,
+        blur: int,
+        album_title: str = "",
+        meta_info: str = "",
+    ) -> None:
+        self.title = title
+        self.artists = ", ".join(artists) if isinstance(artists, list) else str(artists)
+        self.duration = int(duration or 0)
+        self.progress = int(progress or 0)
+        self.track_cover = track_cover
+        self.font_bytes = font_bytes
+        self.blur_intensity = max(0, int(blur or 0))
+        self.album_title = album_title
+        self.meta_info = meta_info
+
+    def _get_font(self, size: int) -> Any:
+        if self.font_bytes:
+            try:
+                return ImageFont.truetype(io.BytesIO(self.font_bytes), size)
+            except Exception:
+                pass
+        return ImageFont.load_default()
+
+    def _prepare_cover(self, size: int, radius: int) -> Image.Image:
+        cover = Image.open(io.BytesIO(self.track_cover)).convert("RGBA")
+        cover = cover.resize((size, size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (size, size), 0)
+        draw = ImageDraw.Draw(mask)
+        draw.rounded_rectangle((0, 0, size, size), radius=radius, fill=255)
+        output = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        output.paste(cover, (0, 0), mask=mask)
+        return output
+
+    def _prepare_background(self, width: int, height: int) -> Image.Image:
+        bg = Image.open(io.BytesIO(self.track_cover)).convert("RGBA")
+        bg = bg.resize((width, height), Image.Resampling.LANCZOS)
+        if self.blur_intensity > 0:
+            bg = bg.filter(ImageFilter.GaussianBlur(radius=self.blur_intensity))
+        bg = ImageEnhance.Brightness(bg).enhance(0.35)
+        return bg
+
+    @staticmethod
+    def _draw_progress_bar(
+        draw: ImageDraw.ImageDraw,
+        x: float,
+        y: float,
+        w: float,
+        h: float,
+        progress_pct: float,
+        color: str = "white",
+        bg_color: str = "#6b6b6b",
+    ) -> None:
+        pct = max(0.0, min(1.0, progress_pct))
+        draw.rounded_rectangle((x, y, x + w, y + h), radius=h / 2, fill=bg_color)
+        fill_w = int(w * pct)
+        if fill_w > 0:
+            draw.rounded_rectangle((x, y, x + fill_w, y + h), radius=h / 2, fill=color)
+
+    def horizontal(self, out_path: str) -> str:
+        width, height = 1500, 600
+        padding = 60
+        cover_size = 480
+
+        title_font = self._get_font(55)
+        artist_font = self._get_font(45)
+        time_font = self._get_font(25)
+
+        img = self._prepare_background(width, height)
+        draw = ImageDraw.Draw(img)
+
+        cover = self._prepare_cover(cover_size, 30)
+        img.paste(cover, (padding, (height - cover_size) // 2), cover)
+
+        text_x = padding + cover_size + 60
+        text_y_start = 100
+        text_width_limit = width - text_x - padding
+
+        wrapper = textwrap.TextWrapper(width=23)
+        title_lines = wrapper.wrap(self.title) or [self.title]
+        if len(title_lines) > 2:
+            title_lines = title_lines[:2]
+            title_lines[-1] += "..."
+
+        current_y = text_y_start
+        title_height = title_font.getbbox("Ah")[3] + 15
+        for line in title_lines:
+            draw.text((text_x, current_y), line, font=title_font, fill="white")
+            current_y += title_height
+
+        display_artist = self.artists
+        while artist_font.getlength(display_artist) > text_width_limit and len(display_artist) > 0:
+            display_artist = display_artist[:-1]
+        if len(display_artist) < len(self.artists):
+            display_artist += "…"
+
+        draw.text((text_x, current_y + 10), display_artist, font=artist_font, fill="#b3b3b3")
+
+        cur_time = f"{(self.progress // 1000 // 60):02}:{(self.progress // 1000 % 60):02}"
+        dur_time = f"{(self.duration // 1000 // 60):02}:{(self.duration // 1000 % 60):02}"
+
+        cur_w = time_font.getlength(cur_time)
+        dur_w = time_font.getlength(dur_time)
+
+        bar_y = 480
+        bar_h = 8
+        gap = 25
+
+        draw.text((text_x, bar_y - 12), cur_time, font=time_font, fill="white")
+
+        bar_start_x = text_x + cur_w + gap
+        bar_end_x = text_x + text_width_limit - dur_w - gap
+        bar_w = max(10, bar_end_x - bar_start_x)
+        prog_pct = self.progress / self.duration if self.duration > 0 else 0.0
+        self._draw_progress_bar(draw, bar_start_x, bar_y, bar_w, bar_h, prog_pct)
+
+        draw.text((bar_end_x + gap, bar_y - 12), dur_time, font=time_font, fill="white")
+        img.save(out_path, format="PNG")
+        return out_path
+
+    def vertical(self, out_path: str) -> str:
+        width, height = 1000, 1500
+        padding = 80
+        cover_size = 800
+
+        title_font = self._get_font(60)
+        artist_font = self._get_font(45)
+        time_font = self._get_font(35)
+
+        img = self._prepare_background(width, height)
+        draw = ImageDraw.Draw(img)
+
+        cover = self._prepare_cover(cover_size, 40)
+        cover_x = (width - cover_size) // 2
+        cover_y = 120
+        img.paste(cover, (cover_x, cover_y), cover)
+
+        text_area_y = cover_y + cover_size + 120
+        text_width_limit = width - (padding * 2)
+
+        wrapper = textwrap.TextWrapper(width=23)
+        title_lines = wrapper.wrap(self.title) or [self.title]
+        if len(title_lines) > 2:
+            title_lines = title_lines[:2]
+            title_lines[-1] += "..."
+
+        current_y = text_area_y
+        title_height = title_font.getbbox("Ah")[3] + 15
+        for line in title_lines:
+            line_w = title_font.getlength(line)
+            draw.text(((width - line_w) / 2, current_y), line, font=title_font, fill="white")
+            current_y += title_height
+
+        display_artist = self.artists
+        while artist_font.getlength(display_artist) > text_width_limit and len(display_artist) > 0:
+            display_artist = display_artist[:-1]
+        if len(display_artist) < len(self.artists):
+            display_artist += "…"
+
+        artist_w = artist_font.getlength(display_artist)
+        draw.text(((width - artist_w) / 2, current_y + 15), display_artist, font=artist_font, fill="#b3b3b3")
+
+        bar_y = text_area_y + 260 + (60 if len(title_lines) > 1 else 0)
+        bar_h = 8
+        bar_w = width - (padding * 2)
+        prog_pct = self.progress / self.duration if self.duration > 0 else 0.0
+        self._draw_progress_bar(draw, padding, bar_y, bar_w, bar_h, prog_pct)
+
+        cur_time = f"{(self.progress // 1000 // 60):02}:{(self.progress // 1000 % 60):02}"
+        dur_time = f"{(self.duration // 1000 // 60):02}:{(self.duration // 1000 % 60):02}"
+        draw.text((padding, bar_y + 40), cur_time, font=time_font, fill="white")
+        dur_w = time_font.getlength(dur_time)
+        draw.text((width - padding - dur_w, bar_y + 40), dur_time, font=time_font, fill="white")
+
+        img.save(out_path, format="PNG")
+        return out_path
+
+    def ultra(self, out_path: str) -> str:
+        width, height = 2560, 1220
+
+        try:
+            original_cover = Image.open(io.BytesIO(self.track_cover)).convert("RGBA")
+        except Exception:
+            original_cover = Image.new("RGBA", (1000, 1000), "black")
+
+        dominant_color = original_cover.resize((1, 1), Image.Resampling.LANCZOS).getpixel((0, 0))
+        r, g, b, _ = dominant_color
+        brightness = (r * 299 + g * 587 + b * 114) / 1000
+        if brightness < 60:
+            dominant_color = (min(255, r + 60), min(255, g + 60), min(255, b + 60), 255)
+
+        background = original_cover.copy()
+        bg_w, bg_h = background.size
+        target_ratio = width / height
+        current_ratio = bg_w / bg_h
+        if current_ratio > target_ratio:
+            new_w = int(bg_h * target_ratio)
+            offset = (bg_w - new_w) // 2
+            background = background.crop((offset, 0, offset + new_w, bg_h))
+        else:
+            new_h = int(bg_w / target_ratio)
+            offset = (bg_h - new_h) // 2
+            background = background.crop((0, offset, bg_w, offset + new_h))
+
+        background = background.resize((width, height), Image.Resampling.LANCZOS)
+        if self.blur_intensity > 0:
+            background = background.filter(ImageFilter.GaussianBlur(radius=self.blur_intensity))
+
+        dark_overlay = Image.new("RGBA", (width, height), (0, 0, 0, 180))
+        background = Image.alpha_composite(background, dark_overlay)
+
+        cover_size = 500
+        cover_x = (width - cover_size) // 2
+        cover_y = 160
+
+        glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        draw_glow = ImageDraw.Draw(glow_layer)
+        glow_rect_size = 620
+        g_x = (width - glow_rect_size) // 2
+        g_y = cover_y + (cover_size - glow_rect_size) // 2
+        draw_glow.rounded_rectangle(
+            (g_x, g_y, g_x + glow_rect_size, g_y + glow_rect_size),
+            radius=50,
+            fill=dominant_color,
+        )
+        glow_layer = glow_layer.filter(ImageFilter.GaussianBlur(radius=60))
+        glow_layer = ImageEnhance.Brightness(glow_layer).enhance(1.4)
+        glow_layer = ImageEnhance.Color(glow_layer).enhance(1.2)
+        background = Image.alpha_composite(background, glow_layer)
+
+        cover_img = original_cover.resize((cover_size, cover_size), Image.Resampling.LANCZOS)
+        mask = Image.new("L", (cover_size, cover_size), 0)
+        ImageDraw.Draw(mask).rounded_rectangle((0, 0, cover_size, cover_size), radius=45, fill=255)
+        background.paste(cover_img, (cover_x, cover_y), mask)
+
+        draw = ImageDraw.Draw(background)
+        center_x = width // 2
+        current_y = cover_y + cover_size + 130
+
+        def draw_text_shadow(text: str, pos: tuple[int, int], font: Any, fill: Any = "white", anchor: str = "ms") -> None:
+            x, y = pos
+            draw.text((x + 2, y + 2), text, font=font, fill=(0, 0, 0, 240), anchor=anchor)
+            draw.text((x, y), text, font=font, fill=fill, anchor=anchor)
+
+        font_title = self._get_font(100)
+        title_text = self.title if len(self.title) <= 30 else self.title[:30] + "..."
+        draw_text_shadow(title_text.upper(), (center_x, current_y), font_title)
+
+        current_y += 85
+        font_artist = self._get_font(65)
+        artist_text = self.artists if len(self.artists) <= 45 else self.artists[:45] + "..."
+        draw_text_shadow(artist_text.upper(), (center_x, current_y), font_artist, fill=(255, 255, 255, 240))
+
+        current_y += 80
+        bar_width = 800
+        font_time = self._get_font(40)
+        bar_start_x = center_x - (bar_width // 2)
+        bar_end_x = center_x + (bar_width // 2)
+        bar_y = current_y
+
+        total_time_str = f"{self.duration // 1000 // 60:02d}:{(self.duration // 1000) % 60:02d}"
+        cur_time_str = f"{self.progress // 1000 // 60:02d}:{(self.progress // 1000) % 60:02d}"
+        draw_text_shadow(cur_time_str, (bar_start_x - 30, bar_y), font_time, anchor="rm")
+        draw_text_shadow(total_time_str, (bar_end_x + 30, bar_y), font_time, anchor="lm")
+
+        seed_text = f"{self.title}:{self.duration}"
+        num_bars = 65
+        bar_spacing = bar_width / num_bars
+        bar_w = max(4, int(bar_spacing * 0.5))
+        max_h, min_h = 50, 6
+        active_bars = int(num_bars * (self.progress / self.duration)) if self.duration > 0 else 0
+
+        for idx in range(num_bars):
+            base_h = _deterministic_bar_height(seed_text, idx, min_h, max_h)
+            edge_factor = 1.0 - abs((idx - num_bars / 2) / (num_bars / 2))
+            bar_h = max(min_h, int(base_h * 0.4 + max_h * edge_factor * 0.6))
+            x_center = bar_start_x + idx * bar_spacing
+            color = (255, 255, 255, 255) if idx < active_bars else (80, 80, 80, 100)
+            draw.rounded_rectangle(
+                (x_center - bar_w / 2, bar_y - bar_h / 2, x_center + bar_w / 2, bar_y + bar_h / 2),
+                radius=int(bar_w / 2),
+                fill=color,
+            )
+
+        current_y += 80
+        if self.album_title:
+            font_album = self._get_font(50)
+            album_text = self.album_title if len(self.album_title) <= 50 else self.album_title[:50] + "..."
+            draw_text_shadow(album_text, (center_x, current_y), font_album, fill=(230, 230, 230))
+            current_y += 60
+
+        if self.meta_info:
+            font_meta = self._get_font(40)
+            draw_text_shadow(self.meta_info, (center_x, current_y), font_meta, fill=(210, 210, 210))
+
+        background.save(out_path, format="PNG")
+        return out_path
+
+
+async def _fetch_font(ctx: Any, url: str) -> bytes | None:
+    if not url or not url.startswith(("https://", "http://")):
+        return None
+    cached = _FONT_CACHE.get(url)
+    if cached is not None:
+        return cached
+    try:
+        resp = await ctx.net(url, timeout=20.0, max_bytes=12 * 1024 * 1024, binary=True)
+        raw = _decode_bytes(resp)
+        if len(_FONT_CACHE) >= 8:
+            _FONT_CACHE.clear()
+        _FONT_CACHE[url] = raw
+        return raw
+    except Exception:
+        return None
+
+
+async def _build_track_caption(ctx: Any, playback: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    item = playback.get("item") or {}
+    track = str(item.get("name") or "Unknown")
+    track_id = str(item.get("id") or "")
+    artists = ", ".join(
+        str(a["name"]) for a in (item.get("artists") or ())
+        if isinstance(a, dict) and a.get("name")
+    ) or "Unknown Artist"
+    album = item.get("album") if isinstance(item.get("album"), dict) else {}
+    album_name = str(album.get("name") or "Unknown Album")
+    duration_ms = int(item.get("duration_ms") or 0)
+    progress_ms = int(playback.get("progress_ms") or 0)
+
+    duration = f"{duration_ms // 1000 // 60}:{duration_ms // 1000 % 60:02}"
+    progress = f"{progress_ms // 1000 // 60}:{progress_ms // 1000 % 60:02}"
+    spotify_url = f"https://open.spotify.com/track/{track_id}"
+    songlink = f"https://song.link/s/{track_id}"
+
+    device = ""
+    dev_obj = playback.get("device")
+    if isinstance(dev_obj, dict):
+        raw_dev = f"{dev_obj.get('name') or ''} {str(dev_obj.get('type') or '').lower()}"
+        device = raw_dev.replace("computer", "").replace("smartphone", "").strip()
+
+    playlist_name = ""
+    playlist_owner = ""
+    context_obj = playback.get("context")
+    if isinstance(context_obj, dict) and isinstance(context_obj.get("uri"), str) and ":playlist:" in context_obj["uri"]:
+        playlist_id = context_obj["uri"].split(":")[-1]
+        try:
+            playlist = await _sp_api(ctx, "GET", f"/playlists/{urllib.parse.quote(playlist_id, safe='')}")
+            if isinstance(playlist, dict):
+                playlist_name = str(playlist.get("name") or "")
+                owner = playlist.get("owner") if isinstance(playlist.get("owner"), dict) else {}
+                owner_name = html.escape(str(owner.get("display_name") or ""), quote=False)
+                owner_id = str(owner.get("id") or "")
+                if owner_id and owner_name:
+                    playlist_owner = f'<a href="https://open.spotify.com/user/{html.escape(owner_id, quote=True)}">{owner_name}</a>'
+                else:
+                    playlist_owner = owner_name
+        except Exception:
+            pass
+
+    template = str(ctx.config.get("custom_text") or HOTARU["config_schema"]["custom_text"]["default"])
+    text = _render_placeholders(
+        template,
+        {
+            "track": html.escape(track, quote=False),
+            "artists": html.escape(artists, quote=False),
+            "album": html.escape(album_name, quote=False),
+            "duration": duration,
+            "progress": progress,
+            "device": html.escape(device, quote=False),
+            "spotify_url": html.escape(spotify_url, quote=True),
+            "songlink": html.escape(songlink, quote=True),
+            "playlist": html.escape(playlist_name, quote=False),
+            "playlist_owner": playlist_owner,
+        },
+    )
+    images = album.get("images") if isinstance(album.get("images"), list) else []
+    cover_url = str(images[0].get("url") or "") if images and isinstance(images[0], dict) else ""
+    meta = {
+        "track": track,
+        "artists": artists,
+        "album_name": album_name,
+        "duration_ms": duration_ms,
+        "progress_ms": progress_ms,
+        "cover_url": cover_url,
+    }
+    return text, meta
+
+
+async def _get_current_about(ctx: Any) -> str:
+    full = await ctx.user_details(id="me")
+    if isinstance(full, dict):
+        full_user = full.get("full_user")
+        if isinstance(full_user, dict):
+            return str(full_user.get("about") or "")
+    return ""
+
+
+async def _restore_original_bio(ctx: Any, *, clear_original: bool = True, clear_last: bool = True) -> None:
+    original_bio = ctx.state.get("sp_original_bio")
+    if original_bio is None:
+        return
+    await ctx.edit_profile(about=str(original_bio))
+    if clear_original:
+        ctx.state.delete("sp_original_bio")
+    if clear_last:
+        ctx.state.set("sp_last_bio", "")
+
+
+def _safe_filename(name: str) -> str:
+    cleaned = re.sub(r'[\\/:*?"<>|\r\n]+', "_", name).strip(" .")
+    return (cleaned or "track")[:120]
+
+
+async def _download_and_send_track(
+    ctx: Any,
+    query: str,
+    *,
+    caption: str | None = None,
+    track_name: str = "Unknown",
+    artists: str = "Unknown Artist",
+    duration_sec: int = 0,
+    chat_id: Any = None,
+) -> tuple[bool, str]:
+    cfg = ctx.config
+    ytdlp = str(cfg.get("ytdlp_path") or "").strip()
+    if ytdlp:
+        probe_cmd = f"test -x {shlex.quote(ytdlp)} && printf '%s' {shlex.quote(ytdlp)}"
+    else:
+        probe_cmd = "command -v yt-dlp"
+    probe = await ctx.cap("shell", {"command": probe_cmd, "timeout": 10})
+    ytdlp_bin = str((probe or {}).get("output") or "").strip().splitlines()[0] if isinstance(probe, dict) and int(probe.get("returncode", 1)) == 0 and str(probe.get("output") or "").strip() else ""
+    if not ytdlp_bin:
+        return False, _s(ctx, "no_ytdlp")
+
+    cookies_cfg = str(cfg.get("cookies_path") or "").strip()
+    cookies_flag = ""
+    if cookies_cfg:
+        ws_root = os.path.realpath(".")
+        candidate = os.path.realpath(os.path.join(ws_root, cookies_cfg))
+        if os.path.commonpath((ws_root, candidate)) == ws_root and os.path.isfile(candidate):
+            rel_cookies = os.path.relpath(candidate, ws_root)
+            cookies_flag = f"--cookies {shlex.quote(rel_cookies)} "
+
+    dl_dir = f"spdl_{secrets.token_hex(6)}"
+    os.makedirs(dl_dir, exist_ok=True)
+    try:
+        out_tpl = f"{dl_dir}/%(title).80s [%(id)s].%(ext)s"
+        search_arg = f"ytsearch1:{query}"
+        cmd = (
+            f"{shlex.quote(ytdlp_bin)} -x {cookies_flag}"
+            f"--audio-format mp3 --add-metadata --audio-quality 0 --no-playlist "
+            f"-o {shlex.quote(out_tpl)} {shlex.quote(search_arg)}"
+        )
+        res = await ctx.cap("shell", {"command": cmd, "timeout": 180})
+        if not isinstance(res, dict) or int(res.get("returncode", 1)) != 0:
+            return False, _s(ctx, "snowt_failed")
+
+        mp3_files = sorted(name for name in os.listdir(dl_dir) if name.endswith(".mp3"))
+        if not mp3_files:
+            return False, _s(ctx, "snowt_failed")
+
+        rel_mp3 = os.path.join(dl_dir, mp3_files[0])
+        nice_name = _safe_filename(f"{artists} - {track_name}") + ".mp3"
+        final_caption = caption
+        if final_caption is None:
+            final_caption = _s(
+                ctx,
+                "download_success",
+                track=html.escape(track_name, quote=False),
+                artists=html.escape(artists, quote=False),
+            )
+
+        up = await ctx.upload_file(rel_mp3, file_name=nice_name)
+        doc_media = ctx.file_media(up, mime="audio/mpeg", file_name=nice_name, force_file=False)
+        doc_media["attributes"].append(
+            {
+                "_": "documentAttributeAudio",
+                "voice": False,
+                "duration": max(0, int(duration_sec)),
+                "title": track_name[:128],
+                "performer": artists[:128],
+            }
+        )
+        send_kwargs: dict[str, Any] = {}
+        if chat_id is not None and chat_id != ctx.chat_id:
+            send_kwargs["chat_id"] = chat_id
+        await ctx.send_media(doc_media, final_caption, **send_kwargs)
+        return True, ""
+    except Exception as exc:
+        with contextlib.suppress(Exception):
+            logs.exc(exc, "spotify download failed")
+        return False, _s(ctx, "dl_err")
+    finally:
+        with contextlib.suppress(OSError):
+            shutil.rmtree(dl_dir, ignore_errors=True)
+
+
+async def _require_auth(ctx: Any) -> bool:
+    token = await _get_valid_token(ctx)
+    if token is None:
+        await ctx.respond(
+            _s(ctx, "need_auth", prefix=html.escape(_prefix(ctx), quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+        return False
+    return True
+
+
+async def _handle_error(ctx: Any, exc: Exception) -> None:
+    if str(exc) == "AUTH_REQUIRED":
+        await ctx.respond(
+            _s(ctx, "need_auth", prefix=html.escape(_prefix(ctx), quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+        return
+    with contextlib.suppress(Exception):
+        logs.exc(exc, "spotifymod error")
+    await ctx.respond(
+        _s(ctx, "err", err=html.escape(_friendly_error(exc), quote=False)),
+        parse_mode="HTML",
+        rich=False,
+    )
+
+
+async def command_sauth(ctx: Any, invocation: Any) -> None:
+    try:
+        if await _get_valid_token(ctx) is not None:
+            await ctx.respond(_s(ctx, "already_authed"), parse_mode="HTML", rich=False)
+            return
+        await ctx.respond(
+            _s(
+                ctx,
+                "auth",
+                url=html.escape(_authorize_url(), quote=True),
+                prefix=html.escape(_prefix(ctx), quote=False),
+            ),
+            parse_mode="HTML",
+            rich=False,
+        )
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_scode(ctx: Any, invocation: Any) -> None:
+    try:
+        raw = str(getattr(invocation, "raw_args", "") or "").strip()
+        code = _parse_auth_code(raw)
+        if not code:
+            await ctx.respond(
+                _s(ctx, "no_code", prefix=html.escape(_prefix(ctx), quote=False)),
+                parse_mode="HTML",
+                rich=False,
+            )
+            return
+        await _exchange_code(ctx, code)
+        await ctx.respond(_s(ctx, "authed"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_unauth(ctx: Any, invocation: Any) -> None:
+    try:
+        if ctx.state.get("sp_autobio", False):
+            ctx.state.set("sp_autobio", False)
+            with contextlib.suppress(Exception):
+                await _restore_original_bio(ctx)
+        ctx.state.delete("sp_token")
+        await ctx.respond(_s(ctx, "deauth"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_stokrefresh(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        token = ctx.state.get("sp_token") or {}
+        await _refresh_token(ctx, token)
+        await ctx.respond(_s(ctx, "authed"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_snow(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    rel_path = ""
+    try:
+        playback = await _sp_api(ctx, "GET", "/me/player")
+        if not isinstance(playback, dict) or not playback.get("is_playing") or not playback.get("item"):
+            await ctx.respond(_s(ctx, "no_music"), parse_mode="HTML", rich=False)
+            return
+
+        text, meta = await _build_track_caption(ctx, playback)
+        cfg = ctx.config
+        if not cfg.get("show_banner", True) or not meta["cover_url"]:
+            await ctx.respond(text, parse_mode="HTML", rich=False)
+            return
+
+        await ctx.respond(text + _s(ctx, "uploading_banner"), parse_mode="HTML", rich=False)
+        cov_resp = await ctx.net(meta["cover_url"], timeout=20.0, max_bytes=12 * 1024 * 1024, binary=True)
+        cov_bytes = _decode_bytes(cov_resp)
+        font_bytes = await _fetch_font(ctx, str(cfg.get("font") or "").strip())
+
+        banners = _Banners(
+            title=meta["track"],
+            artists=meta["artists"],
+            duration=meta["duration_ms"],
+            progress=meta["progress_ms"],
+            track_cover=cov_bytes,
+            font_bytes=font_bytes,
+            blur=int(cfg.get("blur_intensity") or 40),
+            album_title=meta["album_name"],
+            meta_info="Spotify",
+        )
+        rel_path = f"sp_banner_{secrets.token_hex(6)}.png"
+        version = str(cfg.get("banner_version") or "horizontal")
+        if version == "ultra":
+            renderer = banners.ultra
+        elif version == "vertical":
+            renderer = banners.vertical
+        else:
+            renderer = banners.horizontal
+
+        await asyncio.to_thread(renderer, rel_path)
+        await ctx.send_photo(rel_path, caption=text, file_name="banner.png")
+        if ctx.message.out:
+            with contextlib.suppress(Exception):
+                await ctx.delete()
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+    finally:
+        if rel_path:
+            with contextlib.suppress(OSError):
+                os.unlink(rel_path)
+
+
+async def command_snowt(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        playback = await _sp_api(ctx, "GET", "/me/player")
+        if not isinstance(playback, dict) or not playback.get("is_playing") or not playback.get("item"):
+            await ctx.respond(_s(ctx, "no_music"), parse_mode="HTML", rich=False)
+            return
+
+        text, meta = await _build_track_caption(ctx, playback)
+        await ctx.respond(text + "\n\n" + _s(ctx, "downloading_track"), parse_mode="HTML", rich=False)
+
+        ok, err_html = await _download_and_send_track(
+            ctx,
+            f"{meta['artists']} {meta['track']}",
+            caption=text,
+            track_name=meta["track"],
+            artists=meta["artists"],
+            duration_sec=meta["duration_ms"] // 1000,
+        )
+        if ok:
+            if ctx.message.out:
+                with contextlib.suppress(Exception):
+                    await ctx.delete()
+        else:
+            await ctx.respond(text + "\n\n" + err_html, parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def screen_download(ctx: Any, nav: Any) -> Any:
+    sid = str(nav.arg("sid") or "")
+    idx = nav.int("idx", -1)
+    searches = ctx.state.get("sp_searches") or {}
+    entry = searches.get(sid) if isinstance(searches, dict) else None
+    tracks = entry.get("tracks") if isinstance(entry, dict) else None
+    if not isinstance(tracks, list) or not 0 <= idx < len(tracks):
+        await nav.answer(_s(ctx, "search_expired"), alert=True)
+        return ctx.screens.screen(_s(ctx, "search_expired"), [[{"text": _s(ctx, "close"), "k": "close", "style": "danger"}]])
+
+    await nav.answer(_s(ctx, "downloading_toast"))
+    item = tracks[idx]
+    track_name = str(item.get("name") or "Unknown")
+    artists = str(item.get("artists") or "Unknown Artist")
+    duration_sec = int(item.get("duration_sec") or 0)
+
+    ok, err_html = await _download_and_send_track(
+        ctx,
+        f"{artists} {track_name}",
+        track_name=track_name,
+        artists=artists,
+        duration_sec=duration_sec,
+    )
+    if ok:
+        done_text = _s(
+            ctx,
+            "download_success",
+            track=html.escape(track_name, quote=False),
+            artists=html.escape(artists, quote=False),
+        )
+        return ctx.screens.screen(done_text, [[{"text": _s(ctx, "close"), "k": "close", "style": "danger"}]])
+    return ctx.screens.screen(err_html or _s(ctx, "dl_err"), [[{"text": _s(ctx, "close"), "k": "close", "style": "danger"}]])
+
+
+async def command_ssearch(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        args = str(getattr(invocation, "raw_args", "") or "").strip()
+        if not args:
+            await ctx.respond(_s(ctx, "no_search_query"), parse_mode="HTML", rich=False)
+            return
+
+        last_results = ctx.state.get("sp_last_search") or []
+        if args.isdigit() and isinstance(last_results, list):
+            track_number = int(args)
+            if 1 <= track_number <= len(last_results):
+                track = last_results[track_number - 1]
+                track_name = str(track.get("name") or "Unknown")
+                artists = str(track.get("artists") or "Unknown Artist")
+                duration_sec = int(track.get("duration_sec") or 0)
+                await ctx.respond(_s(ctx, "downloading_track"), parse_mode="HTML", rich=False)
+                ok, err_html = await _download_and_send_track(
+                    ctx,
+                    f"{artists} {track_name}",
+                    track_name=track_name,
+                    artists=artists,
+                    duration_sec=duration_sec,
+                )
+                ctx.state.set("sp_last_search", [])
+                if ok:
+                    if ctx.message.out:
+                        with contextlib.suppress(Exception):
+                            await ctx.delete()
+                else:
+                    await ctx.respond(err_html or _s(ctx, "dl_err"), parse_mode="HTML", rich=False)
+                return
+
+        res = await _sp_api(ctx, "GET", "/search", params={"q": args, "limit": 5, "type": "track"})
+        items = (res.get("tracks") or {}).get("items") or [] if isinstance(res, dict) else []
+        if not items:
+            await ctx.respond(
+                _s(ctx, "no_tracks_found", query=html.escape(args, quote=False)),
+                parse_mode="HTML",
+                rich=False,
+            )
+            return
+
+        compact: list[dict[str, Any]] = []
+        for track in items:
+            t_name, t_artists = _track_info(track)
+            compact.append(
+                {
+                    "name": t_name,
+                    "artists": t_artists,
+                    "duration_sec": int(track.get("duration_ms") or 0) // 1000,
+                    "url": str((track.get("external_urls") or {}).get("spotify") or ""),
+                }
+            )
+        ctx.state.set("sp_last_search", compact)
+
+        sid = secrets.token_hex(6)
+        searches = ctx.state.get("sp_searches") or {}
+        if not isinstance(searches, dict):
+            searches = {}
+        now = time.time()
+        searches = {k: v for k, v in searches.items() if isinstance(v, dict) and now - float(v.get("ts") or 0) < 3600}
+        if len(searches) >= 20:
+            oldest = sorted(searches.items(), key=lambda pair: float(pair[1].get("ts") or 0))
+            for k, _ in oldest[:-19]:
+                searches.pop(k, None)
+        searches[sid] = {"ts": now, "tracks": compact}
+        ctx.state.set("sp_searches", searches)
+
+        rows: list[list[dict[str, Any]]] = []
+        for idx, track in enumerate(compact):
+            label = _short_text(f"{track['name']} — {track['artists']}", 60)
+            rows.append([{"text": label, "k": "go", "f": "screen_download", "a": {"sid": sid, "idx": idx}}])
+        rows.append([{"text": _s(ctx, "close"), "k": "close", "style": "danger"}])
+
+        header = _s(
+            ctx,
+            "search_results_inline",
+            count=len(compact),
+            query=html.escape(args, quote=False),
+        )
+        try:
+            await ctx.screens.show(ctx.screens.screen(header, rows))
+        except Exception:
+            lines = []
+            for idx, track in enumerate(compact, 1):
+                safe_title = html.escape(f"{track['name']} — {track['artists']}", quote=False)
+                if track["url"]:
+                    lines.append(f'<b>{idx}.</b> <a href="{html.escape(track["url"], quote=True)}">{safe_title}</a>')
+                else:
+                    lines.append(f"<b>{idx}.</b> {safe_title}")
+            await ctx.respond(
+                _s(ctx, "search_results", query=html.escape(args, quote=False), items="\n".join(lines)),
+                parse_mode="HTML",
+                rich=False,
+            )
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def _inline_search_tracks(query: Any, args: tuple[str, ...]) -> list[dict[str, Any]]:
+    global _INLINE_UNTIL
+    words = list(getattr(query, "args", ()) or ()) or list(args or ())
+    query_text = " ".join(str(w) for w in words).strip()
+
+    token = await _get_valid_token(None)
+    if token is None:
+        msg = _STRINGS["en"]["need_auth"].format(prefix=".")
+        return [
+            {
+                "type": "article",
+                "id": "sp-need-auth",
+                "title": "Auth required",
+                "description": "Run .sauth first",
+                "message": msg,
+                "input_message_content": {"message_text": msg, "parse_mode": "HTML"},
+            }
+        ]
+
+    if not query_text:
+        msg = _STRINGS["en"]["no_search_query"]
+        return [
+            {
+                "type": "article",
+                "id": "sp-no-query",
+                "title": "No query",
+                "description": "Provide a search query",
+                "message": msg,
+                "input_message_content": {"message_text": msg, "parse_mode": "HTML"},
+            }
+        ]
+
+    try:
+        res = await _sp_api(None, "GET", "/search", params={"q": query_text, "limit": 5, "type": "track"})
+    except Exception as exc:
+        msg = _STRINGS["en"]["err"].format(err=html.escape(_friendly_error(exc), quote=False))
+        return [
+            {
+                "type": "article",
+                "id": "sp-search-err",
+                "title": "Search error",
+                "description": "Try again",
+                "message": msg,
+                "input_message_content": {"message_text": msg, "parse_mode": "HTML"},
+            }
+        ]
+
+    tracks = (res.get("tracks") or {}).get("items") or [] if isinstance(res, dict) else []
+    if not tracks:
+        msg = _STRINGS["en"]["no_tracks_found"].format(query=html.escape(query_text, quote=False))
+        return [
+            {
+                "type": "article",
+                "id": "sp-no-results",
+                "title": "No results",
+                "description": _short_text(query_text, 60),
+                "message": msg,
+                "input_message_content": {"message_text": msg, "parse_mode": "HTML"},
+            }
+        ]
+
+    store_token = secrets.token_hex(6)
+    now = time.time()
+    pending = _state_get(None, "sp_inline_pending", {})
+    if not isinstance(pending, dict):
+        pending = {}
+    pending = {k: v for k, v in pending.items() if isinstance(v, dict) and now - float(v.get("ts") or 0) < 90}
+
+    compact = []
+    entries: list[dict[str, Any]] = []
+    for idx, track in enumerate(tracks):
+        t_name, t_artists = _track_info(track)
+        duration_sec = int(track.get("duration_ms") or 0) // 1000
+        compact.append({"name": t_name, "artists": t_artists, "duration_sec": duration_sec})
+        images = (track.get("album") or {}).get("images") or []
+        thumb = str(images[0].get("url") or "") if images and isinstance(images[0], dict) else None
+        msg_html = f'{_STRINGS["en"]["downloading_track"]}\n<i>spdl_{store_token}_{idx}</i>'
+        entry: dict[str, Any] = {
+            "type": "article",
+            "id": f"sp-{store_token}-{idx}",
+            "title": _short_text(t_name, 60),
+            "description": _short_text(t_artists, 60),
+            "message": msg_html,
+            "input_message_content": {"message_text": msg_html, "parse_mode": "HTML"},
+        }
+        if thumb:
+            entry["thumb_url"] = thumb
+        entries.append(entry)
+
+    pending[store_token] = {"ts": now, "tracks": compact}
+    _state_set(None, "sp_inline_pending", pending)
+    _INLINE_UNTIL = now + 90.0
+    return entries
+
+
+async def inline_sq(query: Any, args: tuple[str, ...]) -> list[dict[str, Any]]:
+    return await _inline_search_tracks(query, args)
+
+
+async def inline_ssearch(query: Any, args: tuple[str, ...]) -> list[dict[str, Any]]:
+    return await _inline_search_tracks(query, args)
+
+
+async def watcher_spdl(ctx: Any, invocation: Any) -> None:
+    global _INLINE_UNTIL
+    now = time.time()
+    if now > _INLINE_UNTIL:
+        return
+    if not ctx.chat_id or not ctx.message_id:
+        return
+
+    pending = ctx.state.get("sp_inline_pending") or {}
+    if not isinstance(pending, dict) or not pending:
+        _INLINE_UNTIL = 0.0
+        return
+
+    msg = await ctx.msg(ctx.chat_id, ctx.message_id)
+    if not isinstance(msg, dict):
+        return
+    text = str(ctx.tools.message_text(msg) or "")
+    match = _SPDL_RE.search(text)
+    if match is None:
+        return
+
+    token_key = match.group(1)
+    idx = int(match.group(2))
+    record = pending.pop(token_key, None)
+    pending = {k: v for k, v in pending.items() if isinstance(v, dict) and now - float(v.get("ts") or 0) < 90}
+    ctx.state.set("sp_inline_pending", pending)
+    if not pending:
+        _INLINE_UNTIL = 0.0
+
+    tracks = record.get("tracks") if isinstance(record, dict) else None
+    if not isinstance(tracks, list) or not 0 <= idx < len(tracks):
+        return
+
+    item = tracks[idx]
+    track_name = str(item.get("name") or "Unknown")
+    artists = str(item.get("artists") or "Unknown Artist")
+    duration_sec = int(item.get("duration_sec") or 0)
+
+    ok, _ = await _download_and_send_track(
+        ctx,
+        f"{artists} {track_name}",
+        track_name=track_name,
+        artists=artists,
+        duration_sec=duration_sec,
+        chat_id=ctx.chat_id,
+    )
+    if ok:
+        with contextlib.suppress(Exception):
+            await ctx.delete()
+
+
+async def command_splaylists(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        me = await _sp_api(ctx, "GET", "/me")
+        user_id = str((me or {}).get("id") or "")
+        playlists_resp = await _sp_api(ctx, "GET", "/me/playlists", params={"limit": 50})
+        items = (playlists_resp or {}).get("items") or []
+
+        editable = []
+        for pl in items:
+            if not isinstance(pl, dict):
+                continue
+            owner_id = str((pl.get("owner") or {}).get("id") or "")
+            if owner_id == user_id or pl.get("collaborative"):
+                editable.append(
+                    {
+                        "id": str(pl.get("id") or ""),
+                        "name": str(pl.get("name") or "Unnamed"),
+                        "url": str((pl.get("external_urls") or {}).get("spotify") or ""),
+                        "total": int((pl.get("tracks") or {}).get("total") or 0),
+                    }
+                )
+
+        ctx.state.set("sp_last_playlists", editable)
+        if not editable:
+            await ctx.respond(_s(ctx, "no_playlists"), parse_mode="HTML", rich=False)
+            return
+
+        lines = []
+        for idx, pl in enumerate(editable, 1):
+            safe_name = html.escape(pl["name"], quote=False)
+            safe_url = html.escape(pl["url"], quote=True)
+            if safe_url:
+                lines.append(f'<b>{idx}.</b> <a href="{safe_url}">{safe_name}</a> ({pl["total"]} tracks)')
+            else:
+                lines.append(f'<b>{idx}.</b> {safe_name} ({pl["total"]} tracks)')
+
+        await ctx.respond(_s(ctx, "playlists_list", items="\n".join(lines)), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def _playlist_track_action(ctx: Any, invocation: Any, *, remove: bool) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        raw = str(getattr(invocation, "raw_args", "") or "").strip()
+        if not raw or not raw.isdigit():
+            await ctx.respond(_s(ctx, "invalid_playlist_index"), parse_mode="HTML", rich=False)
+            return
+
+        playlists = ctx.state.get("sp_last_playlists") or []
+        if not isinstance(playlists, list) or not playlists:
+            await ctx.respond(
+                _s(ctx, "no_cached_playlists", prefix=html.escape(_prefix(ctx), quote=False)),
+                parse_mode="HTML",
+                rich=False,
+            )
+            return
+
+        idx = int(raw) - 1
+        if not 0 <= idx < len(playlists):
+            await ctx.respond(_s(ctx, "invalid_playlist_index"), parse_mode="HTML", rich=False)
+            return
+
+        current = await _sp_api(ctx, "GET", "/me/player")
+        if not isinstance(current, dict) or not current.get("item"):
+            await ctx.respond(_s(ctx, "no_music"), parse_mode="HTML", rich=False)
+            return
+
+        item = current["item"]
+        track_uri = str(item.get("uri") or "")
+        track_name, artists = _track_info(item)
+        full_name = f"{artists} - {track_name}"
+        playlist_id = urllib.parse.quote(str(playlists[idx]["id"]), safe="")
+        playlist_name = str(playlists[idx]["name"])
+
+        if remove:
+            await _sp_api(ctx, "DELETE", f"/playlists/{playlist_id}/tracks", json_body={"tracks": [{"uri": track_uri}]})
+            key = "removed_from_playlist"
+        else:
+            await _sp_api(ctx, "POST", f"/playlists/{playlist_id}/tracks", json_body={"uris": [track_uri]})
+            key = "added_to_playlist"
+
+        await ctx.respond(
+            _s(
+                ctx,
+                key,
+                track=html.escape(full_name, quote=False),
+                playlist=html.escape(playlist_name, quote=False),
+            ),
+            parse_mode="HTML",
+            rich=False,
+        )
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_splaylistadd(ctx: Any, invocation: Any) -> None:
+    await _playlist_track_action(ctx, invocation, remove=False)
+
+
+async def command_splaylistrem(ctx: Any, invocation: Any) -> None:
+    await _playlist_track_action(ctx, invocation, remove=True)
+
+
+async def command_splaylistcreate(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        name = str(getattr(invocation, "raw_args", "") or "").strip()
+        if not name:
+            await ctx.respond(_s(ctx, "no_playlist_name"), parse_mode="HTML", rich=False)
+            return
+        me = await _sp_api(ctx, "GET", "/me")
+        user_id = urllib.parse.quote(str((me or {}).get("id") or ""), safe="")
+        await _sp_api(ctx, "POST", f"/users/{user_id}/playlists", json_body={"name": name})
+        await ctx.respond(
+            _s(ctx, "playlist_created", name=html.escape(name, quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_splaylistdelete(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        raw = str(getattr(invocation, "raw_args", "") or "").strip()
+        if not raw or not raw.isdigit():
+            await ctx.respond(_s(ctx, "invalid_playlist_index"), parse_mode="HTML", rich=False)
+            return
+        playlists = ctx.state.get("sp_last_playlists") or []
+        if not isinstance(playlists, list) or not playlists:
+            await ctx.respond(
+                _s(ctx, "no_cached_playlists", prefix=html.escape(_prefix(ctx), quote=False)),
+                parse_mode="HTML",
+                rich=False,
+            )
+            return
+        idx = int(raw) - 1
+        if not 0 <= idx < len(playlists):
+            await ctx.respond(_s(ctx, "invalid_playlist_index"), parse_mode="HTML", rich=False)
+            return
+        playlist_id = urllib.parse.quote(str(playlists[idx]["id"]), safe="")
+        playlist_name = str(playlists[idx]["name"])
+        await _sp_api(ctx, "DELETE", f"/playlists/{playlist_id}/followers")
+        await ctx.respond(
+            _s(ctx, "playlist_deleted", name=html.escape(playlist_name, quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_sbio(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        enabled = not bool(ctx.state.get("sp_autobio", False))
+        ctx.state.set("sp_autobio", enabled)
+        if enabled:
+            ctx.state.set("sp_original_bio", await _get_current_about(ctx))
+            ctx.state.set("sp_last_bio", "")
+            ctx.state.set("sp_last_bio_ts", 0.0)
+        else:
+            await _restore_original_bio(ctx)
+        await ctx.respond(
+            _s(ctx, "autobio", state="on" if enabled else "off"),
+            parse_mode="HTML",
+            rich=False,
+        )
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_svolume(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        raw = str(getattr(invocation, "raw_args", "") or "").strip()
+        if not raw:
+            await ctx.respond(_s(ctx, "no_volume_arg"), parse_mode="HTML", rich=False)
+            return
+        try:
+            vol = int(raw)
+        except ValueError:
+            await ctx.respond(_s(ctx, "volume_invalid"), parse_mode="HTML", rich=False)
+            return
+        if not 0 <= vol <= 100:
+            await ctx.respond(_s(ctx, "volume_invalid"), parse_mode="HTML", rich=False)
+            return
+        await _sp_api(ctx, "PUT", "/me/player/volume", params={"volume_percent": vol})
+        await ctx.respond(_s(ctx, "volume_changed", vol=vol), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_sdevice(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        raw = str(getattr(invocation, "raw_args", "") or "").strip()
+        res = await _sp_api(ctx, "GET", "/me/player/devices")
+        devices = (res or {}).get("devices") or []
+
+        if not raw:
+            if not devices:
+                await ctx.respond(_s(ctx, "no_devices_found"), parse_mode="HTML", rich=False)
+                return
+            lines = []
+            for idx, dev in enumerate(devices, 1):
+                active = " (active)" if dev.get("is_active") else ""
+                name = html.escape(str(dev.get("name") or "Unknown"), quote=False)
+                kind = html.escape(str(dev.get("type") or ""), quote=False)
+                lines.append(f"<b>{idx}.</b> {name} ({kind}){active}")
+            await ctx.respond(_s(ctx, "device_list", items="\n".join(lines)), parse_mode="HTML", rich=False)
+            return
+
+        selected = None
+        if raw.isdigit():
+            num = int(raw)
+            if 1 <= num <= len(devices):
+                selected = devices[num - 1]
+        else:
+            selected = next((d for d in devices if str(d.get("id") or "") == raw), None)
+
+        if not isinstance(selected, dict) or not selected.get("id"):
+            await ctx.respond(
+                _s(ctx, "invalid_device_id", prefix=html.escape(_prefix(ctx), quote=False)),
+                parse_mode="HTML",
+                rich=False,
+            )
+            return
+
+        await _sp_api(ctx, "PUT", "/me/player", json_body={"device_ids": [selected["id"]]})
+        await ctx.respond(
+            _s(ctx, "device_changed", name=html.escape(str(selected.get("name") or ""), quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_srepeat(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        await _sp_api(ctx, "PUT", "/me/player/repeat", params={"state": "track"})
+        await ctx.respond(_s(ctx, "on_repeat"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_sderepeat(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        await _sp_api(ctx, "PUT", "/me/player/repeat", params={"state": "context"})
+        await ctx.respond(_s(ctx, "off_repeat"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_snext(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        await _sp_api(ctx, "POST", "/me/player/next")
+        await ctx.respond(_s(ctx, "skipped"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_sresume(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        await _sp_api(ctx, "PUT", "/me/player/play")
+        await ctx.respond(_s(ctx, "playing"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_spause(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        await _sp_api(ctx, "PUT", "/me/player/pause")
+        await ctx.respond(_s(ctx, "paused"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_sback(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        await _sp_api(ctx, "POST", "/me/player/previous")
+        await ctx.respond(_s(ctx, "back"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_sbegin(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        await _sp_api(ctx, "PUT", "/me/player/seek", params={"position_ms": 0})
+        await ctx.respond(_s(ctx, "restarted"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_slike(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        playback = await _sp_api(ctx, "GET", "/me/player")
+        track_id = str(((playback or {}).get("item") or {}).get("id") or "")
+        if not track_id:
+            await ctx.respond(_s(ctx, "no_music"), parse_mode="HTML", rich=False)
+            return
+        await _sp_api(ctx, "PUT", "/me/tracks", json_body={"ids": [track_id]})
+        await ctx.respond(_s(ctx, "liked"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def command_sunlike(ctx: Any, invocation: Any) -> None:
+    if not await _require_auth(ctx):
+        return
+    try:
+        playback = await _sp_api(ctx, "GET", "/me/player")
+        track_id = str(((playback or {}).get("item") or {}).get("id") or "")
+        if not track_id:
+            await ctx.respond(_s(ctx, "no_music"), parse_mode="HTML", rich=False)
+            return
+        await _sp_api(ctx, "DELETE", "/me/tracks", json_body={"ids": [track_id]})
+        await ctx.respond(_s(ctx, "unlike"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await _handle_error(ctx, exc)
+
+
+async def task_autobio(ctx: Any) -> None:
+    if not ctx.state.get("sp_autobio", False):
+        return
+    delay = max(10, int(ctx.config.get("bio_update_delay") or 30))
+    last_ts = float(ctx.state.get("sp_last_bio_ts") or 0.0)
+    now = time.time()
+    if now - last_ts < delay:
+        return
+    ctx.state.set("sp_last_bio_ts", now)
+
+    try:
+        token = await _get_valid_token(ctx)
+        if token is None:
+            ctx.state.set("sp_autobio", False)
+            await _restore_original_bio(ctx)
+            return
+
+        playback = await _sp_api(ctx, "GET", "/me/player")
+        if not isinstance(playback, dict) or not playback.get("is_playing"):
+            if ctx.state.get("sp_last_bio", ""):
+                await _restore_original_bio(ctx, clear_original=False)
+            return
+
+        item = playback.get("item") or {}
+        title, artists = _track_info(item)
+        if not title or title == "Unknown":
+            return
+
+        template = str(ctx.config.get("auto_bio_template") or "🎧 {title} - {artist}")
+        bio = _render_placeholders(template, {"title": title, "artist": artists}).strip()
+        if len(bio) > 70:
+            bio = bio[:69] + "…"
+
+        if bio != ctx.state.get("sp_last_bio", ""):
+            await ctx.edit_profile(about=bio)
+            ctx.state.set("sp_last_bio", bio)
+    except Exception as exc:
+        with contextlib.suppress(Exception):
+            logs.exc(exc, "spotify autobio task error")
+
+
+async def task_token_refresh(ctx: Any) -> None:
+    token = ctx.state.get("sp_token")
+    if not isinstance(token, dict) or not token.get("refresh_token"):
+        return
+    expires_at = float(token.get("expires_at") or 0.0)
+    if expires_at > 0 and time.time() < expires_at - 900:
+        return
+    try:
+        await _refresh_token(ctx, token)
+    except Exception as exc:
+        with contextlib.suppress(Exception):
+            logs.exc(exc, "spotify token refresh failed")

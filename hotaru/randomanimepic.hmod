@@ -1,0 +1,193 @@
+HOTARU = {
+    "id": "randomanimepic",
+    "name": "RandomAnimePic",
+    "version": "1.0.0",
+    "developer": "@opensloper",
+    "commands": ["rapic", "racategories"],
+    "capabilities": ["net", "assets"],
+    "requires": ["Pillow"],
+    "lexicon": {
+        "en": {
+            "description": "Fetch random safe anime pictures and tag categories from NekosAPI.",
+            "commands": {
+                "rapic": {
+                    "description": "Fetch a random anime picture (optional tag argument)",
+                },
+                "racategories": {
+                    "description": "Fetch available anime image tag categories from NekosAPI",
+                },
+            },
+        },
+        "ru": {
+            "description": "Получение случайных аниме-картинок и списка тегов из NekosAPI.",
+            "commands": {
+                "rapic": {
+                    "description": "Получить случайную аниме-картинку (опционально с тегом)",
+                },
+                "racategories": {
+                    "description": "Получить список доступных категорий из NekosAPI",
+                },
+            },
+        },
+    },
+}
+
+import asyncio
+import base64
+import contextlib
+import html
+import io
+import json
+import os
+import secrets
+from typing import Any
+
+from PIL import Image
+
+_RANDOM_API_URL = "https://api.nekosapi.com/v4/images/random"
+_IMAGES_API_URL = "https://api.nekosapi.com/v4/images"
+_CATEGORIES_SCAN_LIMIT = 500
+_MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+_STRINGS = {
+    "en": {
+        "img": '<tg-emoji emoji-id="4916036072560919511">✅</tg-emoji> <b>Your anime pic</b>\n<tg-emoji emoji-id="5877465816030515018">🔗</tg-emoji> <b>URL:</b> {url}',
+        "loading": '<tg-emoji emoji-id="4911241630633165627">✨</tg-emoji> <b>Loading image...</b>',
+        "categories_loading": '<tg-emoji emoji-id="4911241630633165627">✨</tg-emoji> <b>Loading categories...</b>',
+        "categories": '<tg-emoji emoji-id="4916036072560919511">✅</tg-emoji> <b>Available categories</b>\n<blockquote expandable>{items}</blockquote>',
+        "no_categories": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Categories not found</b>',
+        "error": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>An unexpected error occurred...</b>',
+    },
+    "ru": {
+        "img": '<tg-emoji emoji-id="4916036072560919511">✅</tg-emoji> <b>Ваша аниме-картинка</b>\n<tg-emoji emoji-id="5877465816030515018">🔗</tg-emoji> <b>Ссылка:</b> {url}',
+        "loading": '<tg-emoji emoji-id="4911241630633165627">✨</tg-emoji> <b>Загрузка изображения...</b>',
+        "categories_loading": '<tg-emoji emoji-id="4911241630633165627">✨</tg-emoji> <b>Загрузка категорий...</b>',
+        "categories": '<tg-emoji emoji-id="4916036072560919511">✅</tg-emoji> <b>Доступные категории</b>\n<blockquote expandable>{items}</blockquote>',
+        "no_categories": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Категории не найдены</b>',
+        "error": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Произошла непредвиденная ошибка...</b>',
+    },
+}
+
+
+def _s(ctx: Any, key: str, **params: Any) -> str:
+    lang = str(getattr(getattr(ctx, "i18n", None), "language", "en") or "en").lower().split("-")[0]
+    table = _STRINGS.get(lang, _STRINGS["en"])
+    text = table.get(key) or _STRINGS["en"].get(key, key)
+    return text.format(**params) if params else text
+
+
+def _decode_net_bytes(resp: dict[str, Any]) -> bytes:
+    if resp.get("truncated"):
+        raise ValueError("Image response exceeded size limit")
+    status = int(resp.get("status") or 0)
+    if not 200 <= status < 300:
+        raise ValueError(f"HTTP {status}")
+    body = resp.get("body", "")
+    if resp.get("encoding") == "base64":
+        return base64.b64decode(body)
+    if isinstance(body, (bytes, bytearray)):
+        return bytes(body)
+    return str(body).encode("latin1")
+
+
+def _reencode_image(raw_bytes: bytes) -> tuple[str, str]:
+    image = Image.open(io.BytesIO(raw_bytes))
+    image.load()
+    token = secrets.token_hex(8)
+    if "A" in image.getbands() or image.mode == "P":
+        rel_path = f"rapic_{token}.png"
+        file_name = "anime.png"
+        image.convert("RGBA").save(rel_path, format="PNG")
+    else:
+        rel_path = f"rapic_{token}.jpg"
+        file_name = "anime.jpg"
+        image.convert("RGB").save(rel_path, format="JPEG", quality=95)
+    return rel_path, file_name
+
+
+async def command_rapic(ctx: Any, invocation: Any) -> None:
+    await ctx.respond(_s(ctx, "loading"), parse_mode="HTML", rich=False)
+    rel_path = ""
+    try:
+        category = str(getattr(invocation, "raw_args", "") or "").strip()
+        params: dict[str, Any] = {"limit": 1, "rating": ["safe"]}
+        if category:
+            params["tags"] = [category]
+
+        api_resp = await ctx.net(_RANDOM_API_URL, params=params, timeout=15.0)
+        if not 200 <= int(api_resp.get("status") or 0) < 300:
+            raise ValueError(f"API returned status {api_resp.get('status')}")
+
+        data = json.loads(api_resp.get("body") or "[]")
+        if not isinstance(data, list) or not data or not isinstance(data[0], dict):
+            raise ValueError("API returned empty response")
+
+        url = data[0].get("url")
+        if not isinstance(url, str) or not url.startswith(("https://", "http://")):
+            raise ValueError("API response does not contain a valid image url")
+
+        img_resp = await ctx.net(url, timeout=25.0, max_bytes=_MAX_IMAGE_BYTES, binary=True)
+        raw_bytes = _decode_net_bytes(img_resp)
+        rel_path, file_name = await asyncio.to_thread(_reencode_image, raw_bytes)
+
+        caption = _s(ctx, "img", url=html.escape(url, quote=False))
+        try:
+            await ctx.send_photo(rel_path, caption=caption, file_name=file_name)
+        except Exception:
+            await ctx.send_file(rel_path, caption=caption, file_name=file_name)
+
+        if ctx.message.out:
+            with contextlib.suppress(Exception):
+                await ctx.delete()
+    except Exception as exc:
+        with contextlib.suppress(Exception):
+            logs.exc(exc, "rapic failed")
+        await ctx.respond(_s(ctx, "error"), parse_mode="HTML", rich=False)
+    finally:
+        if rel_path:
+            with contextlib.suppress(OSError):
+                os.unlink(rel_path)
+
+
+async def command_racategories(ctx: Any, invocation: Any) -> None:
+    await ctx.respond(_s(ctx, "categories_loading"), parse_mode="HTML", rich=False)
+    try:
+        tags: set[str] = set()
+        offset = 0
+
+        while offset < _CATEGORIES_SCAN_LIMIT:
+            resp = await ctx.net(
+                _IMAGES_API_URL,
+                params={"limit": 100, "offset": offset, "rating": ["safe"]},
+                timeout=20.0,
+            )
+            if not 200 <= int(resp.get("status") or 0) < 300:
+                raise ValueError(f"API returned status {resp.get('status')}")
+
+            data = json.loads(resp.get("body") or "{}")
+            items = (data.get("items") or data.get("results") or []) if isinstance(data, dict) else []
+            if not items:
+                break
+
+            for item in items:
+                if isinstance(item, dict):
+                    for tag in item.get("tags") or ():
+                        if isinstance(tag, str) and tag:
+                            tags.add(tag)
+
+            if len(items) < 100:
+                break
+
+            offset += 100
+
+        categories = sorted(tags)
+        if not categories:
+            await ctx.respond(_s(ctx, "no_categories"), parse_mode="HTML", rich=False)
+            return
+
+        formatted = ", ".join(f"<code>{html.escape(category, quote=False)}</code>" for category in categories)
+        await ctx.respond(_s(ctx, "categories", items=formatted), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        with contextlib.suppress(Exception):
+            logs.exc(exc, "racategories failed")
+        await ctx.respond(_s(ctx, "error"), parse_mode="HTML", rich=False)

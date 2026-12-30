@@ -1,0 +1,253 @@
+HOTARU = {
+    "id": "pictostories",
+    "name": "PicToStories",
+    "version": "1.0.0",
+    "developer": "@opensloper",
+    "commands": ["pts"],
+    "capabilities": ["assets"],
+    "requires": ["Pillow"],
+    "config_schema": {
+        "period": {
+            "type": "int",
+            "default": 48,
+            "minimum": 6,
+            "maximum": 48,
+            "description": "Visibility period in hours (6, 12, 24, or 48)",
+            "category": "General",
+        },
+        "blacklist": {
+            "type": "series",
+            "item": {"type": "int"},
+            "default": [],
+            "description": "Blacklisted user IDs",
+            "category": "General",
+        },
+        "cooldown": {
+            "type": "int",
+            "default": 0,
+            "minimum": 0,
+            "description": "Cooldown between stories in seconds",
+            "category": "General",
+        },
+    },
+    "lexicon": {
+        "en": {
+            "description": "Slice a photo into a 3-column profile story grid and publish pinned stories.",
+            "commands": {
+                "pts": {
+                    "description": "<reply to photo> [album name] - publish a story grid",
+                },
+            },
+        },
+        "ru": {
+            "description": "Разрезает фото на сетку из 3 колонок и публикует закреплённые истории в профиль.",
+            "commands": {
+                "pts": {
+                    "description": "<реплай на фото> [название альбома] - сделать сетку историй",
+                },
+            },
+        },
+    },
+}
+
+import asyncio
+import contextlib
+import html
+import os
+import secrets
+from typing import Any
+
+from PIL import Image
+
+_STRINGS = {
+    "en": {
+        "no_rep": '<tg-emoji emoji-id="5879813604068298387">❗️</tg-emoji> <b>Reply to photo!</b>',
+        "work": '<tg-emoji emoji-id="5841359499146825803">🕔</tg-emoji> <b>Processing...</b>',
+        "done": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Done! Check your profile.</b>',
+        "err": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Error:</b> {err}',
+        "too_much_stories": '<tg-emoji emoji-id="5879813604068298387">❗️</tg-emoji> You have too much stories. Wait {period}h.',
+    },
+    "ru": {
+        "no_rep": '<tg-emoji emoji-id="5879813604068298387">❗️</tg-emoji> <b>Реплай на фото!</b>',
+        "work": '<tg-emoji emoji-id="5841359499146825803">🕔</tg-emoji> <b>Обрабатываю...</b>',
+        "done": '<tg-emoji emoji-id="5776375003280838798">✅</tg-emoji> <b>Готово! Проверяй профиль.</b>',
+        "err": '<tg-emoji emoji-id="5778527486270770928">❌</tg-emoji> <b>Ошибка:</b> {err}',
+        "too_much_stories": '<tg-emoji emoji-id="5879813604068298387">❗️</tg-emoji> У тебя слишком много историй. Подожди {period}ч.',
+    },
+}
+
+
+def _s(ctx: Any, key: str, **params: Any) -> str:
+    lang = str(getattr(getattr(ctx, "i18n", None), "language", "en") or "en").lower().split("-")[0]
+    table = _STRINGS.get(lang, _STRINGS["en"])
+    text = table.get(key) or _STRINGS["en"].get(key, key)
+    return text.format(**params) if params else text
+
+
+def _slice_image_to_jpegs(src_path: str, prefix: str) -> list[str]:
+    img = Image.open(src_path)
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+
+    width, height = img.size
+    curr_ratio = width / height
+    cell_ratio = 1.25
+    variants = [(3 / (rows * cell_ratio), rows) for rows in (1, 2, 3, 4, 5)]
+    best_ratio, rows = min(variants, key=lambda x: abs(curr_ratio - x[0]))
+
+    new_h = max(rows, int(width / best_ratio))
+    img = img.resize((width, new_h), Image.Resampling.LANCZOS)
+    width, height = img.size
+
+    parts = []
+    pw, ph = width // 3, height // rows
+    for row_idx in range(rows):
+        for col_idx in range(3):
+            x, y = col_idx * pw, row_idx * ph
+            parts.append(img.crop((x, y, x + pw, y + ph)))
+
+    parts.reverse()
+    paths: list[str] = []
+    for idx, part in enumerate(parts):
+        out_path = f"{prefix}_{idx}.jpg"
+        part.save(out_path, "JPEG", quality=95)
+        paths.append(out_path)
+    return paths
+
+
+def _extract_story_id(res: Any) -> int | None:
+    if not isinstance(res, dict):
+        return None
+    updates = res.get("updates")
+    if isinstance(updates, list):
+        for item in updates:
+            if not isinstance(item, dict):
+                continue
+            sid = item.get("story_id")
+            if isinstance(sid, int):
+                return sid
+            story = item.get("story")
+            if isinstance(story, dict) and isinstance(story.get("id"), int):
+                return int(story["id"])
+            if item.get("_") == "updateStoryID" and isinstance(item.get("id"), int):
+                return int(item["id"])
+        for item in updates:
+            if isinstance(item, dict) and isinstance(item.get("id"), int):
+                return int(item["id"])
+    if isinstance(res.get("id"), int):
+        return int(res["id"])
+    return None
+
+
+async def _resolve_blacklist_users(ctx: Any, user_ids: list[int]) -> list[dict[str, Any]]:
+    entities: list[dict[str, Any]] = []
+    for uid in user_ids:
+        try:
+            entity = await ctx.resolve(int(uid))
+        except Exception:
+            continue
+        if not isinstance(entity, dict):
+            continue
+        if entity.get("_") == "user" and isinstance(entity.get("id"), int):
+            access_hash = entity.get("access_hash")
+            if isinstance(access_hash, int):
+                entities.append({"_": "inputUser", "user_id": int(entity["id"]), "access_hash": access_hash})
+    return entities
+
+
+async def command_pts(ctx: Any, invocation: Any) -> None:
+    args = str(getattr(invocation, "raw_args", "") or "").strip()
+    cfg = ctx.config
+    period = int(cfg.get("period") or 48)
+    cooldown = max(0, int(cfg.get("cooldown") or 0))
+    blacklist = [int(x) for x in (cfg.get("blacklist") or []) if isinstance(x, (int, str)) and str(x).lstrip("-").isdigit()]
+
+    reply = await ctx.get_reply_message()
+    if not isinstance(reply, dict) or (not reply.get("media") and not ctx.reply_attachment):
+        await ctx.respond(_s(ctx, "no_rep"), parse_mode="HTML", rich=False)
+        return
+
+    src_path = ""
+    part_paths: list[str] = []
+    try:
+        src_path = await ctx.download_file(reply)
+        await ctx.respond(_s(ctx, "work"), parse_mode="HTML", rich=False)
+        token = f"pts_{secrets.token_hex(6)}"
+        part_paths = await asyncio.to_thread(_slice_image_to_jpegs, src_path, token)
+    except Exception as exc:
+        await ctx.respond(_s(ctx, "err", err=html.escape(str(exc), quote=False)), parse_mode="HTML", rich=False)
+        if src_path:
+            with contextlib.suppress(OSError):
+                os.unlink(src_path)
+        for path in part_paths:
+            with contextlib.suppress(OSError):
+                os.unlink(path)
+        return
+
+    try:
+        privacy: list[dict[str, Any]] = [{"_": "inputPrivacyValueAllowAll"}]
+        if blacklist:
+            blocked_users = await _resolve_blacklist_users(ctx, blacklist)
+            if blocked_users:
+                privacy.append({"_": "inputPrivacyValueDisallowUsers", "users": blocked_users})
+
+        story_ids: list[int] = []
+        for idx, part_path in enumerate(part_paths):
+            uploaded = await ctx.upload_file(part_path, file_name="s.jpg")
+            input_file = ctx.file_media(uploaded, mime="image/jpeg", file_name="s.jpg")["file"]
+            try:
+                res = await ctx.post_story(
+                    peer="me",
+                    media={"_": "inputMediaUploadedPhoto", "file": input_file},
+                    privacy_rules=privacy,
+                    period=period * 3600,
+                )
+            except Exception as exc:
+                if "STORIES_TOO_MUCH" in str(exc):
+                    await ctx.respond(_s(ctx, "too_much_stories", period=period), parse_mode="HTML", rich=False)
+                else:
+                    await ctx.respond(_s(ctx, "err", err=html.escape(str(exc), quote=False)), parse_mode="HTML", rich=False)
+                return
+
+            sid = _extract_story_id(res)
+            if sid is not None:
+                story_ids.append(sid)
+
+            if cooldown > 0 and idx < len(part_paths) - 1:
+                await asyncio.sleep(cooldown)
+
+        if not story_ids:
+            await ctx.respond(_s(ctx, "done"), parse_mode="HTML", rich=False)
+            return
+
+        if args:
+            all_albums = await ctx.story_albums(peer="me", hash=0)
+            albums = all_albums.get("albums", []) if isinstance(all_albums, dict) else []
+            target = next(
+                (a for a in albums if isinstance(a, dict) and str(a.get("title") or "") == args),
+                None,
+            )
+            if target is not None and isinstance(target.get("album_id"), int):
+                await ctx.edit_story_album(
+                    peer="me",
+                    album_id=int(target["album_id"]),
+                    add_stories=story_ids,
+                )
+            else:
+                await ctx.create_story_album(
+                    peer="me",
+                    title=args,
+                    stories=story_ids,
+                )
+
+        await ctx.set_stories_on_profile(peer="me", id=story_ids, pinned=True)
+        await ctx.respond(_s(ctx, "done"), parse_mode="HTML", rich=False)
+    except Exception as exc:
+        await ctx.respond(_s(ctx, "err", err=html.escape(str(exc), quote=False)), parse_mode="HTML", rich=False)
+    finally:
+        if src_path:
+            with contextlib.suppress(OSError):
+                os.unlink(src_path)
+        for path in part_paths:
+            with contextlib.suppress(OSError):
+                os.unlink(path)

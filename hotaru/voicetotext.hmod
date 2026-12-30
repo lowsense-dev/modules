@@ -1,0 +1,258 @@
+HOTARU = {
+    "id": "voicetotext",
+    "name": "VoiceToText",
+    "version": "1.0.0",
+    "developer": "@opensloper",
+    "commands": ["vtt"],
+    "capabilities": ["assets", "files", "net", "shell"],
+    "config_schema": {
+        "language": {
+            "type": "str",
+            "default": "ru-RU",
+            "description": "Speech recognition BCP-47 language tag (e.g. ru-RU, en-US)",
+            "category": "General",
+        },
+        "api_key": {
+            "type": "str",
+            "default": "",
+            "secret": True,
+            "description": "Optional custom Google Speech API v2 key",
+            "category": "General",
+        },
+    },
+    "lexicon": {
+        "en": {
+            "description": "Recognize speech from voice messages and video notes.",
+            "commands": {
+                "vtt": {
+                    "description": "Recognize text from the replied voice or video message",
+                },
+            },
+        },
+        "ru": {
+            "description": "Распознаёт речь из голосовых и видеосообщений.",
+            "commands": {
+                "vtt": {
+                    "description": "Распознать текст из голосового или видеосообщения в реплае",
+                },
+            },
+        },
+    },
+}
+
+import contextlib
+import html
+import json
+import os
+import secrets
+import shlex
+from typing import Any
+
+_GOOGLE_SPEECH_URL = "https://www.google.com/speech-api/v2/recognize"
+_DEFAULT_KEY = "AIzaSyBOti4mM-6x9WDnZIjIeyEU21OpBXqWBgw"
+_SEGMENT_SECONDS = 50
+
+_STRINGS = {
+    "en": {
+        "process_text": '<tg-emoji emoji-id="4911241630633165627">✨</tg-emoji> <b>Recognizing the message text...</b>',
+        "vtt_success": '<tg-emoji emoji-id="5116110535565247270">🔥</tg-emoji> <b>Recognized text:</b>\n<blockquote expandable>{text}</blockquote>',
+        "vtt_failure": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Failed to recognize the message.</b>',
+        "vtt_request_error": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Error when contacting the recognition service:</b>\n<code>{err}</code>',
+        "vtt_invalid": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Please reply to a voice or video message with the command</b> <code>{prefix}vtt</code>',
+        "ffmpeg_error": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Failed to convert audio with ffmpeg:</b>\n<code>{err}</code>',
+    },
+    "ru": {
+        "process_text": '<tg-emoji emoji-id="4911241630633165627">✨</tg-emoji> <b>Распознаю текст сообщения...</b>',
+        "vtt_success": '<tg-emoji emoji-id="5116110535565247270">🔥</tg-emoji> <b>Распознанный текст:</b>\n<blockquote expandable>{text}</blockquote>',
+        "vtt_failure": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Не удалось распознать сообщение.</b>',
+        "vtt_request_error": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Ошибка при обращении к сервису распознавания:</b>\n<code>{err}</code>',
+        "vtt_invalid": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Пожалуйста, ответьте на голосовое или видеосообщение командой</b> <code>{prefix}vtt</code>',
+        "ffmpeg_error": '<tg-emoji emoji-id="5116151848855667552">🚫</tg-emoji> <b>Не удалось конвертировать аудио через ffmpeg:</b>\n<code>{err}</code>',
+    },
+}
+
+
+def _s(ctx: Any, key: str, **params: Any) -> str:
+    lang = str(getattr(getattr(ctx, "i18n", None), "language", "en") or "en").lower().split("-")[0]
+    table = _STRINGS.get(lang, _STRINGS["en"])
+    text = table.get(key) or _STRINGS["en"].get(key, key)
+    return text.format(**params) if params else text
+
+
+def _prefix(ctx: Any) -> str:
+    msg = getattr(ctx, "_msg", None)
+    if isinstance(msg, dict) and isinstance(msg.get("prefix"), str) and msg["prefix"]:
+        return msg["prefix"]
+    return str(ctx.get_prefix() or ".")
+
+
+def _is_voice_or_video_note(ctx: Any, reply: Any) -> bool:
+    att = ctx.reply_attachment
+    if att is not None and att.kind in {"voice", "video_note"}:
+        return True
+    if not isinstance(reply, dict):
+        return False
+    if reply.get("voice") or reply.get("video_note"):
+        return True
+    media = reply.get("media")
+    if not isinstance(media, dict):
+        return False
+    doc = media.get("document")
+    if not isinstance(doc, dict):
+        return False
+    for attr in doc.get("attributes") or ():
+        if not isinstance(attr, dict):
+            continue
+        kind = str(attr.get("_", ""))
+        if kind == "documentAttributeAudio" and attr.get("voice"):
+            return True
+        if kind == "documentAttributeVideo" and attr.get("round_message"):
+            return True
+    return False
+
+
+def _parse_google_response(body: str) -> str:
+    for line in body.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            payload = json.loads(line)
+        except ValueError:
+            continue
+        results = payload.get("result") if isinstance(payload, dict) else None
+        if not isinstance(results, list) or not results:
+            continue
+        first = results[0]
+        if not isinstance(first, dict):
+            continue
+        alternatives = first.get("alternative")
+        if not isinstance(alternatives, list) or not alternatives:
+            continue
+        best = max(
+            alternatives,
+            key=lambda item: float(item.get("confidence", 0.0)) if isinstance(item, dict) else 0.0,
+        )
+        if isinstance(best, dict) and isinstance(best.get("transcript"), str) and best["transcript"].strip():
+            return best["transcript"].strip()
+    return ""
+
+
+async def _convert_to_flac_segments(ctx: Any, media_rel: str, prefix: str) -> list[str]:
+    pattern = f"{prefix}_%03d.flac"
+    cmd = (
+        f"ffmpeg -y -v error -i {shlex.quote(media_rel)} "
+        f"-vn -ac 1 -ar 16000 -sample_fmt s16 "
+        f"-f segment -segment_time {_SEGMENT_SECONDS} -c:a flac {shlex.quote(pattern)}"
+    )
+    res = await ctx.cap("shell", {"command": cmd, "timeout": 90})
+    rc = int(res.get("returncode", 1)) if isinstance(res, dict) else 1
+    if rc != 0:
+        out = str((res or {}).get("output") or f"exit code {rc}").strip()
+        raise RuntimeError(out[-400:])
+
+    chunks = sorted(
+        name for name in os.listdir(".")
+        if name.startswith(prefix + "_") and name.endswith(".flac")
+    )
+    if not chunks:
+        raise RuntimeError("ffmpeg produced no output")
+    return chunks
+
+
+async def command_vtt(ctx: Any, invocation: Any) -> None:
+    reply = await ctx.get_reply_message()
+    if not _is_voice_or_video_note(ctx, reply):
+        await ctx.respond(
+            _s(ctx, "vtt_invalid", prefix=html.escape(_prefix(ctx), quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+        return
+
+    await ctx.respond(_s(ctx, "process_text"), parse_mode="HTML", rich=False)
+
+    cfg = ctx.config
+    language = str(cfg.get("language") or "ru-RU").strip() or "ru-RU"
+    api_key = str(cfg.get("api_key") or "").strip() or _DEFAULT_KEY
+
+    media_rel = ""
+    chunk_files: list[str] = []
+    try:
+        media_rel = await ctx.download_file(reply)
+        prefix = f"vtt_{secrets.token_hex(6)}"
+        try:
+            chunk_files = await _convert_to_flac_segments(ctx, media_rel, prefix)
+        except Exception as exc:
+            await ctx.respond(
+                _s(ctx, "ffmpeg_error", err=html.escape(str(exc), quote=False)),
+                parse_mode="HTML",
+                rich=False,
+            )
+            return
+
+        parts: list[str] = []
+        for chunk in chunk_files:
+            try:
+                resp = await ctx.cap(
+                    "net",
+                    {
+                        "url": _GOOGLE_SPEECH_URL,
+                        "method": "POST",
+                        "params": {
+                            "client": "chromium",
+                            "lang": language,
+                            "key": api_key,
+                            "pFilter": 0,
+                        },
+                        "headers": {
+                            "Content-Type": "audio/x-flac; rate=16000",
+                        },
+                        "body_file": chunk,
+                        "timeout": 30.0,
+                    },
+                )
+            except Exception as exc:
+                await ctx.respond(
+                    _s(ctx, "vtt_request_error", err=html.escape(str(exc), quote=False)),
+                    parse_mode="HTML",
+                    rich=False,
+                )
+                return
+
+            status = int(resp.get("status") or 0) if isinstance(resp, dict) else 0
+            if not 200 <= status < 300:
+                await ctx.respond(
+                    _s(ctx, "vtt_request_error", err=f"HTTP {status}"),
+                    parse_mode="HTML",
+                    rich=False,
+                )
+                return
+
+            segment_text = _parse_google_response(str(resp.get("body") or ""))
+            if segment_text:
+                parts.append(segment_text)
+
+        if not parts:
+            await ctx.respond(_s(ctx, "vtt_failure"), parse_mode="HTML", rich=False)
+            return
+
+        full_text = " ".join(parts)
+        await ctx.respond(
+            _s(ctx, "vtt_success", text=html.escape(full_text, quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+    except Exception as exc:
+        await ctx.respond(
+            _s(ctx, "vtt_request_error", err=html.escape(str(exc), quote=False)),
+            parse_mode="HTML",
+            rich=False,
+        )
+    finally:
+        if media_rel:
+            with contextlib.suppress(OSError):
+                os.unlink(media_rel)
+        for path in chunk_files:
+            with contextlib.suppress(OSError):
+                os.unlink(path)

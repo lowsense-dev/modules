@@ -1,5 +1,5 @@
 # requires: aiohttp-socks pillow pypdfium2
-# meta developer: @angelmeowings
+# meta developer: @opensloper
 
 import ast
 import asyncio
